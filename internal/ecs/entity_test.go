@@ -6,6 +6,31 @@ import (
 	"origin/internal/types"
 )
 
+func TestEntityCapacityReservationsProtectBothSpawnPaths(t *testing.T) {
+	w := NewWorldWithCapacity(4, nil, 0)
+	w.ReserveEntityCapacity(2)
+	w.ReserveEntityCapacity(1)
+	if w.EntityCapacity() != 1 || w.Spawn(1, nil) == types.InvalidHandle {
+		t.Fatal("the remaining slot must be usable")
+	}
+	if w.SpawnWithoutExternalID() != types.InvalidHandle {
+		t.Fatal("runtime entity consumed reserved capacity")
+	}
+	if w.Spawn(2, func(*World, types.Handle) { t.Fatal("ran setup without capacity") }) != types.InvalidHandle ||
+		w.GetHandleByEntityID(2) != types.InvalidHandle || w.EntityCount() != 1 {
+		t.Fatal("failed spawn changed the world")
+	}
+	w.ReleaseEntityCapacity(2)
+	if w.SpawnWithoutExternalID() == types.InvalidHandle || w.Spawn(2, nil) == types.InvalidHandle ||
+		w.Spawn(3, nil) != types.InvalidHandle {
+		t.Fatal("releasing one reservation affected another")
+	}
+	w.ReleaseEntityCapacity(1)
+	if w.EntityCapacity() != 4 || w.Spawn(3, nil) == types.InvalidHandle || w.EntityCount() != 4 {
+		t.Fatal("capacity did not recover")
+	}
+}
+
 // TestGenerationalHandles verifies that stale handles are detected
 func TestGenerationalHandles(t *testing.T) {
 	allocator := NewHandleAllocator(100)

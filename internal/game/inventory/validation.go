@@ -37,6 +37,8 @@ type ContainerInfo struct {
 	Handle    types.Handle
 	Container *components.InventoryContainer
 	Owner     *components.InventoryOwner
+	// Set when the enclosing bag is already known from the inventory tree.
+	parentItem *itemdefs.ItemDef
 }
 
 func (v *Validator) ValidateExpectedVersions(

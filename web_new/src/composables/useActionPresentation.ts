@@ -1,4 +1,4 @@
-import { ACTION_CATALOG, requestGameAction, type HotbarActionId } from '@/game/hud/actionCatalog'
+import { ACTION_CATALOG, HEARTH_RETURN_ACTION, requestGameAction, type HotbarActionId } from '@/game/hud/actionCatalog'
 import { useGameStore } from '@/stores/gameStore'
 import { useActionCooldownStore } from '@/stores/actionCooldownStore'
 import { getDirectionSector } from '@/game/hud/directionAim'
@@ -53,7 +53,7 @@ export function useActionPresentation() {
     }, id => {
       const coolingDown = cooldowns.isCoolingDown(id)
       const active = game.gameActionState
-      if (coolingDown && active.phase === 'executing' && active.actionId === 'travel_to_hearth_fire' && id !== active.actionId) {
+      if (coolingDown && active.phase === 'executing' && active.actionId === HEARTH_RETURN_ACTION && id !== active.actionId) {
         sendCancelAction()
       }
       return coolingDown

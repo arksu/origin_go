@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"sync"
@@ -66,28 +67,29 @@ const (
 )
 
 type cropHarvestOperation struct {
-	mu          sync.Mutex
-	service     *cropHarvestService
-	phase       cropHarvestPhase
-	err         error
-	due         time.Time
-	backoff     time.Duration
-	target      types.Handle
-	targetID    types.EntityID
-	recipient   types.Handle
-	recipientID types.EntityID
-	source      *repository.Object
-	coord       types.ChunkCoord
-	grant       *inventory.PreparedCropGrant
-	items       []components.InvItem
-	lastID      types.EntityID
-	dropTime    int64
-	cost        float64
-	record      *inventory.CropHarvestPersistenceRecord
-	dropPage    []destructionDroppedRecord
-	dropRead    int
-	applied     bool
-	removed     bool
+	mu               sync.Mutex
+	service          *cropHarvestService
+	phase            cropHarvestPhase
+	err              error
+	due              time.Time
+	backoff          time.Duration
+	shutdownDeadline time.Time
+	target           types.Handle
+	targetID         types.EntityID
+	recipient        types.Handle
+	recipientID      types.EntityID
+	source           *repository.Object
+	coord            types.ChunkCoord
+	grant            *inventory.PreparedCropGrant
+	items            []components.InvItem
+	lastID           types.EntityID
+	dropTime         int64
+	cost             float64
+	record           *inventory.CropHarvestPersistenceRecord
+	dropPage         []destructionDroppedRecord
+	dropRead         int
+	applied          bool
+	removed          bool
 }
 
 func newCropHarvestService(w *ecs.World, deps cropHarvestDependencies) (*cropHarvestService, error) {
@@ -301,7 +303,11 @@ func (op *cropHarvestOperation) Run() error {
 		}
 		op.record = record
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	deadline := time.Now().Add(5 * time.Second)
+	if !op.shutdownDeadline.IsZero() && op.shutdownDeadline.Before(deadline) {
+		deadline = op.shutdownDeadline
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	return s.deps.chunks.WithPersistence([]types.ChunkCoord{op.coord}, func() error { return s.deps.persister.PersistCropHarvest(ctx, *op.record) })
 }
@@ -325,7 +331,10 @@ func (s *cropHarvestService) Update() {
 	if s == nil || s.count == 0 {
 		return
 	}
-	now := ecs.GetResource[ecs.TimeState](s.world).Now
+	s.update(ecs.GetResource[ecs.TimeState](s.world).Now, time.Time{})
+}
+
+func (s *cropHarvestService) update(now, shutdownDeadline time.Time) {
 	budget := ObjectDestructionDropBudget
 	for i := range s.operations {
 		op := &s.operations[i]
@@ -339,7 +348,7 @@ func (s *cropHarvestService) Update() {
 					op.mu.Unlock()
 					continue
 				}
-				if op.backoff == 0 {
+				if !shutdownDeadline.IsZero() || op.backoff == 0 {
 					op.backoff = time.Second
 				} else {
 					op.backoff *= 2
@@ -391,18 +400,29 @@ func (s *cropHarvestService) Update() {
 				}
 			}
 		}
-		if op.phase == cropHarvestRetry && !now.Before(op.due) {
+		if op.phase == cropHarvestRetry && op.retryDue(now, shutdownDeadline) {
 			op.phase = cropHarvestRunning
+			op.shutdownDeadline = shutdownDeadline
 			op.mu.Unlock()
 			if !s.deps.chunks.SubmitPersistenceJob(op) {
 				op.mu.Lock()
 				op.phase = cropHarvestRetry
+				op.shutdownDeadline = time.Time{}
 				op.mu.Unlock()
 			}
 			continue
 		}
 		op.mu.Unlock()
 	}
+}
+
+func (op *cropHarvestOperation) retryDue(now, shutdownDeadline time.Time) bool {
+	if shutdownDeadline.IsZero() {
+		return !now.Before(op.due)
+	}
+	// Gameplay backoff can outlast the entire drain. Bypass it until
+	// the worker queue accepts the first shutdown retry.
+	return now.Before(shutdownDeadline) && (op.shutdownDeadline.IsZero() || !now.Before(op.due))
 }
 
 func (s *cropHarvestService) reject(op *cropHarvestOperation) {
@@ -441,6 +461,7 @@ func (s *cropHarvestService) release(op *cropHarvestOperation) {
 	op.err = nil
 	op.due = time.Time{}
 	op.backoff = 0
+	op.shutdownDeadline = time.Time{}
 	op.source = nil
 	op.grant = nil
 	op.items = nil
@@ -458,31 +479,30 @@ func (s *cropHarvestService) StopAdmission() {
 }
 func (s *Shard) pendingCropHarvest() bool { return s.cropHarvest != nil && s.cropHarvest.count != 0 }
 
-func (s *Shard) drainCropHarvest() {
+func (s *Shard) drainCropHarvest() error {
+	return s.drainCropHarvestFor(objectDestructionShutdownTimeout)
+}
+
+func (s *Shard) drainCropHarvestFor(timeout time.Duration) error {
 	if s.cropHarvest == nil {
-		return
+		return nil
 	}
 	s.mu.Lock()
 	s.cropHarvest.StopAdmission()
-	base := ecs.GetResource[ecs.TimeState](s.world).Now
 	s.mu.Unlock()
-	started := time.Now()
+	deadline := time.Now().Add(timeout)
 	for {
 		s.mu.Lock()
-		state := ecs.GetResource[ecs.TimeState](s.world)
-		previous := state.Now
-		state.Now = base.Add(time.Since(started))
-		s.cropHarvest.Update()
-		state.Now = previous
+		s.cropHarvest.update(time.Now(), deadline)
 		pending := s.cropHarvest.count
 		s.mu.Unlock()
 		if pending == 0 {
-			return
+			return nil
 		}
-		if time.Since(started) > objectDestructionShutdownTimeout {
-			s.logger.Error("Shutdown crop harvest persistence incomplete", zap.Int("pending", pending))
-			return
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return fmt.Errorf("layer %d: %d crop harvests pending at shutdown: %w", s.layer, pending, context.DeadlineExceeded)
 		}
-		time.Sleep(10 * time.Millisecond)
+		time.Sleep(min(10*time.Millisecond, remaining))
 	}
 }

@@ -15,7 +15,9 @@ import (
 	"origin/internal/game/behaviors/contracts"
 	gameworld "origin/internal/game/world"
 	"origin/internal/itemdefs"
+	netproto "origin/internal/network/proto"
 	"origin/internal/objectdefs"
+	"origin/internal/persistence/repository"
 	"origin/internal/types"
 
 	"github.com/stretchr/testify/require"
@@ -39,16 +41,24 @@ type plantingIDs struct{ last types.EntityID }
 
 func (ids *plantingIDs) GetFreeID() types.EntityID { ids.last++; return ids.last }
 
+type plantingTestSender struct {
+	testActionSender
+	updates []*netproto.InventoryState
+}
+
+func (s *plantingTestSender) SendInventoryUpdate(_ types.EntityID, states []*netproto.InventoryState) {
+	s.updates = append(s.updates, states...)
+}
+
 type plantingFixture struct {
 	w       *ecs.World
 	player  types.Handle
 	hand    types.Handle
 	handler *plantCropActionHandler
 	actions *ActionService
-	sender  *testActionSender
+	sender  *plantingTestSender
 	terrain plantingTerrain
 	def     *objectdefs.ObjectDef
-	notices int
 }
 
 func newPlantingFixture(t testing.TB, capacity uint32) *plantingFixture {
@@ -65,7 +75,7 @@ func newPlantingFixture(t testing.TB, capacity uint32) *plantingFixture {
 	w := ecs.NewWorldWithCapacity(capacity, nil, 0)
 	core.AttachColliderSpatial(w)
 	ecs.GetResource[ecs.TimeState](w).RuntimeSecondsTotal = 100
-	f := &plantingFixture{w: w, sender: &testActionSender{}}
+	f := &plantingFixture{w: w, sender: &plantingTestSender{}}
 	f.def, _ = objects.GetByKey("crop_carrot")
 	f.player = w.Spawn(1, func(w *ecs.World, h types.Handle) {
 		ecs.AddComponent(w, h, components.Transform{X: 6, Y: 6})
@@ -83,8 +93,7 @@ func newPlantingFixture(t testing.TB, capacity uint32) *plantingFixture {
 	chunk.SetState(types.ChunkStateActive)
 	require.NoError(t, chunk.RestoreTiles([]byte{types.TilePlowed, types.TilePlowed, types.TileGrass, types.TileGrass}, 0, 1))
 	f.terrain = plantingTerrain{&testPlowTerrain{chunk: chunk}}
-	f.handler, err = newPlantCropActionHandler(w, f.terrain, &plantingIDs{last: 1000}, registry, objects, items, 2,
-		func(*ecs.World, types.EntityID, types.Handle) { f.notices++ }, f.sender)
+	f.handler, err = newPlantCropActionHandler(w, f.terrain, &plantingIDs{last: 1000}, registry, objects, items, 2, f.sender)
 	require.NoError(t, err)
 	f.handler.randomInt64 = func(int64) int64 { return 0 }
 	defs, err := actiondefs.LoadFromDirectory(filepath.Join("..", "..", "data", "actions"), zap.NewNop())
@@ -117,7 +126,13 @@ func TestPlantingCommitsSeedCostQualityAndPersistedGrowth(t *testing.T) {
 	require.Equal(t, uint64(2), hand.Version)
 	stats, _ := ecs.GetComponent[components.EntityStats](f.w, f.player)
 	require.Equal(t, 20.0, stats.Stamina)
-	require.Equal(t, 1, f.notices)
+	require.Len(t, f.sender.updates, 1)
+	require.Equal(t, netproto.InventoryKind_INVENTORY_KIND_HAND, f.sender.updates[0].Ref.Kind)
+	require.Equal(t, uint64(1), f.sender.updates[0].Ref.OwnerId)
+	require.Equal(t, hand.Version, f.sender.updates[0].Revision)
+	require.NotNil(t, f.sender.updates[0].GetHand())
+	require.Nil(t, f.sender.updates[0].GetHand().Item)
+	require.Nil(t, f.sender.updates[0].GetHand().HandPos)
 	require.Empty(t, f.handler.seeds)
 	crop := f.w.GetHandleByEntityID(1001)
 	require.True(t, f.w.Alive(crop))
@@ -158,6 +173,9 @@ func TestPlantingRandomMissIsCompletedPaidAttempt(t *testing.T) {
 	require.Equal(t, 2, f.w.EntityCount())
 	require.Equal(t, "idle", f.actions.State(f.w, f.player).Phase)
 	require.Len(t, f.sender.finished, 1)
+	require.Len(t, f.sender.updates, 1)
+	require.NotNil(t, f.sender.updates[0].GetHand())
+	require.Equal(t, hand.Version, f.sender.updates[0].Revision)
 	require.Equal(t, "PLANTING_MISSED", f.sender.alerts[len(f.sender.alerts)-1].ReasonCode)
 }
 
@@ -215,7 +233,7 @@ func TestPlantingFailureAndCancellationKeepSeedAndStamina(t *testing.T) {
 				require.Equal(t, 30.0, stats.Stamina)
 			}
 			require.False(t, f.w.Alive(f.w.GetHandleByEntityID(1001)))
-			require.Zero(t, f.notices)
+			require.Empty(t, f.sender.updates)
 		})
 	}
 }
@@ -253,6 +271,44 @@ func TestPlantingRejectsDuplicatePassableCrop(t *testing.T) {
 	require.Equal(t, 20.0, stats.Stamina)
 }
 
+func TestPlantingRejectsDeferredCropUntilRestored(t *testing.T) {
+	f := newPlantingFixture(t, 16)
+	f.handler.StartPlanting(f.w, 1, f.player, 6, 6)
+	raw := &repository.Object{ID: 808, TypeID: f.def.DefID, Region: 1, X: 6, Y: 6}
+	chunk := f.terrain.chunk
+	chunk.SetRawObjects([]*repository.Object{raw})
+	f.finish()
+	require.Empty(t, f.sender.updates)
+	require.False(t, f.w.Alive(f.w.GetHandleByEntityID(1001)))
+	require.Equal(t, "ACTION_INVALID_TARGET", f.handler.ValidateTarget(f.w, 1, f.player, ActionTarget{X: 6, Y: 6}))
+
+	restored, err := gameworld.NewObjectFactory(nil).BuildForChunk(f.w, raw, nil)
+	require.NoError(t, err)
+	chunk.RetainRawActivationPrefix(1, nil)
+	require.True(t, f.w.Alive(restored))
+	f.handler.StartPlanting(f.w, 1, f.player, 6, 6)
+	f.finish()
+	require.Equal(t, "PLANT_TILE_OCCUPIED", f.sender.alerts[len(f.sender.alerts)-1].ReasonCode)
+	require.Equal(t, 3, f.w.EntityCount())
+	hand, _ := ecs.GetComponent[components.InventoryContainer](f.w, f.hand)
+	require.Len(t, hand.Items, 1)
+	stats, _ := ecs.GetComponent[components.EntityStats](f.w, f.player)
+	require.Equal(t, 30.0, stats.Stamina)
+}
+
+func TestPlantingBoundsDeferredObjectChecks(t *testing.T) {
+	f := newPlantingFixture(t, 16)
+	raw := make([]*repository.Object, maxPlantingRawChecks+1)
+	for i := range raw {
+		raw[i] = &repository.Object{ID: int64(200 + i), TypeID: constt.DroppedItemTypeID}
+	}
+	target := ActionTarget{X: 6, Y: 6}
+	f.terrain.chunk.SetRawObjects(raw)
+	require.Equal(t, "ACTION_INVALID_TARGET", f.handler.ValidateTarget(f.w, 1, f.player, target))
+	f.terrain.chunk.RetainRawActivationPrefix(1, nil)
+	require.Empty(t, f.handler.ValidateTarget(f.w, 1, f.player, target))
+}
+
 func TestCropQualityDrawBoundaries(t *testing.T) {
 	for _, test := range []struct {
 		seed    uint32
@@ -274,7 +330,7 @@ func TestPlantingRejectsAmbiguousSeedCatalog(t *testing.T) {
 	duplicate := *f.def
 	duplicate.DefID, duplicate.Key = 9991, "duplicate_carrot"
 	_, err := newPlantCropActionHandler(f.w, f.terrain, &plantingIDs{}, f.handler.registry,
-		objectdefs.NewRegistry([]objectdefs.ObjectDef{*f.def, duplicate}), itemdefs.Global(), 2, nil, nil)
+		objectdefs.NewRegistry([]objectdefs.ObjectDef{*f.def, duplicate}), itemdefs.Global(), 2, nil)
 	require.ErrorContains(t, err, "share seed")
 }
 

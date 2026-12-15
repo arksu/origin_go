@@ -213,9 +213,38 @@ func TestHearthRestorationOfflineOwnerIsKnownBeforeFirstVisibility(t *testing.T)
 	require.True(t, found)
 	require.Equal(t, uint32(f.hearthDef.DefID), info.TypeID)
 	require.True(t, info.Indestructible)
+	appearance, found := ecs.GetComponent[components.Appearance](f.shard.world, handle)
+	require.True(t, found)
+	require.Equal(t, "hearth_fire", appearance.Resource)
+	require.Nil(t, appearance.Name, "private owner metadata must not appear in the world name")
+	require.Empty(t, f.hearthDef.Appearance, "the green resource has no status-dependent variants")
 	require.True(t, f.runtime.IgnoreObjectCollision(71, handle))
 	require.False(t, f.runtime.IgnoreObjectCollision(72, handle))
 	require.Equal(t, []types.Handle{handle}, f.chunk.GetHandles())
+}
+
+func TestHearthRestorationDefersOwnerQueryPastDropBudget(t *testing.T) {
+	f := newHearthActivationFixture(t)
+	raw := f.rawHearth()
+	// Interior holes left by removal consume the same visit budget as drops.
+	objects := make([]*repository.Object, 101)
+	objects[100] = raw
+	f.chunk.SetRawObjects(objects)
+	f.activate(t)
+	require.Empty(t, f.reader.calls)
+	require.Zero(t, f.saver.calls)
+	require.Same(t, raw, f.chunk.GetRawObjectByID(1000))
+	require.Empty(t, f.chunk.GetHandles())
+
+	f.shard.mu.Lock()
+	f.shard.chunkManager.UnregisterEntity(9000)
+	f.shard.chunkManager.Update(0)
+	f.shard.chunkManager.RegisterEntity(9001, 200, 200, false)
+	f.shard.mu.Unlock()
+	require.Len(t, f.reader.calls, 1)
+	require.Equal(t, 1, f.saver.calls)
+	require.Empty(t, f.chunk.GetRawObjects())
+	f.requireCampfire(t, f.shard.world.GetHandleByEntityID(1000))
 }
 
 func TestHearthRestorationOrphanPersistsBeforePublicationAndStaysCampfire(t *testing.T) {

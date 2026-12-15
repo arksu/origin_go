@@ -92,7 +92,8 @@ func TestSpawnAndLoginLoadsSurfaceHearthBeforeReattach(t *testing.T) {
 			detached := ecs.GetResource[ecs.DetachedEntities](target.world)
 			detached.AddDetachedEntity(10, player, game.clock.GameNow().Add(time.Minute), game.clock.GameNow())
 			client, connection := connectPlayerSpawnTestClient(t)
-			client.CharacterID, client.Layer = 10, layer
+			client.CharacterID = 10
+			client.SetLayer(layer)
 			started, release := make(chan struct{}), make(chan struct{})
 			reads := 0
 			runtime := installHearthLoginRuntime(t, surface, hearthLoginReader(func(context.Context, repository.GetCharacterHearthParams) (repository.GetCharacterHearthRow, error) {
@@ -128,7 +129,7 @@ func TestSpawnAndLoginLoadsSurfaceHearthBeforeReattach(t *testing.T) {
 				t.Fatal("login did not finish after lookup")
 			}
 			readSoundLifecycleEntry(t, connection)
-			require.Equal(t, layer, client.Layer)
+			require.Equal(t, layer, client.Layer())
 			require.True(t, client.InWorld.Load())
 			require.Equal(t, player, target.world.GetHandleByEntityID(10))
 			require.False(t, detached.IsDetached(10))
@@ -143,7 +144,8 @@ func TestSpawnAndLoginLoadsSurfaceHearthBeforeReattach(t *testing.T) {
 			delete(target.Clients, 10)
 			detached.AddDetachedEntity(10, player, game.clock.GameNow().Add(time.Minute), game.clock.GameNow())
 			next, nextConnection := connectPlayerSpawnTestClient(t)
-			next.CharacterID, next.Layer = 10, layer
+			next.CharacterID = 10
+			next.SetLayer(layer)
 			game.spawnAndLogin(next, repository.Character{ID: 10, Layer: layer})
 			readSoundLifecycleEntry(t, nextConnection)
 			require.True(t, next.InWorld.Load())

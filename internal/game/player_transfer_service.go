@@ -5,11 +5,12 @@ import (
 	"fmt"
 	"time"
 
+	"origin/internal/characterattrs"
+	constt "origin/internal/const"
 	"origin/internal/cyclicaction"
 	"origin/internal/ecs"
 	"origin/internal/ecs/components"
 	"origin/internal/game/lifecycle"
-	netproto "origin/internal/network/proto"
 	"origin/internal/persistence/repository"
 	"origin/internal/playerstate"
 	"origin/internal/types"
@@ -120,16 +121,15 @@ func (s *PlayerTransferService) executeTransfer(req PlayerTransferRequest) {
 
 	snapshot, detachErr := s.detachTransferSource(req, sourceShard, characterTemplate)
 	defer releaseTransferResources(snapshot.ParticipantStates)
+	if snapshot.restore != nil {
+		defer snapshot.restore.release()
+	}
 	if detachErr != nil {
 		resultErr = detachErr
 		s.sendFailureToLayer(req, "Teleport failed: could not detach current entity.")
 		return
 	}
-	if snapshot.Client != nil {
-		snapshot.Client.Layer = req.TargetLayer
-	}
-
-	characterTemplate = snapshot.Character
+	snapshot.RuntimeState.transfer = snapshot.restore
 	characterSpawn := snapshot.Character
 	characterSpawn.Layer = req.TargetLayer
 	characterSpawn.X = req.TargetX
@@ -150,6 +150,16 @@ func (s *PlayerTransferService) executeTransfer(req PlayerTransferRequest) {
 		}
 		resultDelivered = true
 		if g.attachClientToWorldLocked(shard, snapshot.Client, req.PlayerID, actual, handle) {
+			for _, participant := range s.participants {
+				if participant == nil {
+					continue
+				}
+				if sender, ok := snapshot.ParticipantStates[participant.Key()].(interface {
+					afterTransferAttach(*Shard, types.EntityID, types.Handle)
+				}); ok {
+					sender.afterTransferAttach(shard, req.PlayerID, handle)
+				}
+			}
 			g.ensureObserverVisibilityImmediate(shard.world, handle)
 		} else {
 			delay := time.Duration(shard.cfg.Game.DisconnectDelay) * time.Second
@@ -167,30 +177,9 @@ func (s *PlayerTransferService) executeTransfer(req PlayerTransferRequest) {
 	}
 	if spawnErr != nil {
 		resultErr = spawnErr
-		rollbackChar := characterTemplate
-		rollbackChar.Layer = snapshot.SourceLayer
-		rollbackChar.X = snapshot.SourceX
-		rollbackChar.Y = snapshot.SourceY
-		if snapshot.Client != nil {
-			snapshot.Client.Layer = snapshot.SourceLayer
-		}
-		_, rollbackErr := g.spawnTeleportedPlayerWithRuntime(snapshot.Client, sourceShard, rollbackChar, snapshot.SourceX, snapshot.SourceY, req.IgnoreObjectCollision, &snapshot.RuntimeState,
-			func(handle types.Handle, actual repository.Character) {
-				finish(sourceShard, handle, actual, spawnErr)
-			})
-		if rollbackErr != nil {
-			if snapshot.Client != nil {
-				snapshot.Client.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Teleport failed and rollback failed. Reconnect required.")
-			}
-			s.logger.Error("Transfer rollback failed",
-				zap.Uint64("player_id", uint64(req.PlayerID)),
-				zap.Int("source_layer", snapshot.SourceLayer),
-				zap.Int("source_x", snapshot.SourceX),
-				zap.Int("source_y", snapshot.SourceY),
-				zap.Error(rollbackErr),
-			)
-			return
-		}
+		s.rollbackTransfer(snapshot, func(handle types.Handle, actual repository.Character) {
+			finish(sourceShard, handle, actual, spawnErr)
+		})
 		g.sendTeleportSystemMessageToClient(snapshot.Client, "Teleport failed, restored previous position.")
 		return
 	}
@@ -216,6 +205,47 @@ func (s *PlayerTransferService) executeTransfer(req PlayerTransferRequest) {
 	default:
 		g.sendTeleportSystemMessageToClient(snapshot.Client, "Transfer complete.")
 	}
+}
+
+func (r *transferRestore) release() {
+	if r.slots > 0 {
+		r.source.mu.Lock()
+		r.source.world.ReleaseEntityCapacity(r.slots)
+		r.source.mu.Unlock()
+	}
+	r.source.chunkManager.UnpinPersistence(r.chunk)
+}
+
+// Rollback reinstates a body at its authoritative source. It is not a new
+// travel request: terrain, occupancy, a closed socket or an expired target
+// deadline cannot veto restoration. The source chunk and slots are retained
+// across AOI preparation and the inventory snapshot needs no further SQL.
+func (s *PlayerTransferService) rollbackTransfer(snapshot PlayerTransferSnapshot, finish playerSpawnFinalizer) {
+	g, restore := s.game, snapshot.restore
+	shard := restore.source
+	character := snapshot.Character
+	character.Layer, character.X, character.Y = shard.layer, snapshot.SourceX, snapshot.SourceY
+	id := types.EntityID(character.ID)
+	attributes, _ := characterattrs.FromRaw(character.Attributes)
+	exp, skills, discovery := loadCharacterProfileData(character, g.logger)
+	setup := g.buildPlayerSetupWithRuntimeFunc(context.Background(), character, spawnPos{X: character.X, Y: character.Y}, attributes, exp, skills, discovery, &snapshot.RuntimeState)
+
+	shard.mu.Lock()
+	defer shard.unlockAndCompletePermanentDeaths()
+	shard.chunkManager.RegisterEntity(id, character.X, character.Y, false)
+	shard.world.ReleaseEntityCapacity(restore.slots)
+	restore.slots = 0
+	handle, err := shard.spawnPlayerLocked(id, character.X, character.Y, setup)
+	if err != nil {
+		s.logger.Fatal("Transfer could not restore reserved source body", zap.Uint64("player_id", uint64(id)), zap.Error(err))
+		return
+	}
+	// The persisted position is integral. Restore simulation precision before
+	// participants relocate cargo and the client can see the body.
+	ecs.WithComponent(shard.world, handle, func(t *components.Transform) { *t = restore.transform })
+	shard.chunkManager.GetChunkFast(restore.chunk).Spatial().AddDynamic(handle, character.X, character.Y)
+	ecs.GetResource[ecs.CharacterEntities](shard.world).Add(id, handle, g.clock.GameNow().Add(g.cfg.Game.PlayerSaveInterval))
+	finish(handle, character)
 }
 
 func releaseTransferResources(states map[string]any) {
@@ -306,6 +336,24 @@ func (s *PlayerTransferService) detachTransferSource(
 		snapshot.Character = savedCharacter
 	}
 
+	// Move the existing spawn inventory read before destructive capture. Both
+	// outcomes use the same owned rows even when target preparation times out.
+	if s.game.db != nil {
+		readCtx, cancel := context.WithTimeout(s.game.ctx, 5*time.Second)
+		inventories, err := s.game.readPlayerInventories(readCtx, int64(req.PlayerID))
+		cancel()
+		if err != nil {
+			return snapshot, err
+		}
+		coord := types.WorldToChunkCoord(snapshot.SourceX, snapshot.SourceY, constt.ChunkSize, constt.CoordPerTile)
+		if chunk := shard.chunkManager.GetChunkFast(coord); chunk == nil || chunk.GetState() != types.ChunkStateActive {
+			return snapshot, fmt.Errorf("transfer source chunk is not active")
+		}
+		if err := shard.chunkManager.PinPersistence(coord); err != nil {
+			return snapshot, fmt.Errorf("pin transfer source: %w", err)
+		}
+		snapshot.restore = &transferRestore{source: shard, chunk: coord, transform: transform, inventories: inventories}
+	}
 	// Saving or reloading can block while the connection closes. Recheck immediately
 	// before destructive participant capture under the same owning lock.
 	if req.SourcePolicy != nil {
@@ -313,12 +361,14 @@ func (s *PlayerTransferService) detachTransferSource(
 			return snapshot, err
 		}
 	}
+	beforeCapture := shard.world.EntityCount()
 	for _, participant := range s.participants {
 		if participant == nil {
 			continue
 		}
 		state, err := participant.CaptureSource(s.game, shard, req, playerHandle)
 		if err != nil {
+			s.restoreParticipantsOnRollbackLocked(req, shard, playerHandle, snapshot.ParticipantStates)
 			return snapshot, fmt.Errorf("participant %s capture failed: %w", participant.Key(), err)
 		}
 		snapshot.ParticipantStates[participant.Key()] = state
@@ -361,6 +411,12 @@ func (s *PlayerTransferService) detachTransferSource(
 	shard.world.Despawn(playerHandle)
 	ecs.GetResource[ecs.CharacterEntities](shard.world).Remove(req.PlayerID)
 	ecs.GetResource[ecs.DetachedEntities](shard.world).RemoveDetachedEntity(req.PlayerID)
+	if snapshot.restore != nil {
+		// Measure exactly the slots retired by this capture, including both
+		// nested inventory trees, before AOI changes can activate more objects.
+		snapshot.restore.slots = beforeCapture - shard.world.EntityCount()
+		shard.world.ReserveEntityCapacity(snapshot.restore.slots)
+	}
 	shard.UnregisterEntityAOI(req.PlayerID)
 	shard.PlayerInbox().RemoveClient(client.ID)
 	shard.ClientsMu.Lock()
@@ -410,7 +466,10 @@ func (s *PlayerTransferService) restoreParticipantsOnRollbackLocked(
 		if participant == nil {
 			continue
 		}
-		state := states[participant.Key()]
+		state, captured := states[participant.Key()]
+		if !captured {
+			continue
+		}
 		if err := participant.RestoreSourceRollback(s.game, sourceShard, req, playerHandle, state); err != nil {
 			s.logger.Warn("Transfer participant rollback restore failed",
 				zap.String("participant", participant.Key()),

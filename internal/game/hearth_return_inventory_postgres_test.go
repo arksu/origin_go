@@ -8,6 +8,7 @@ import (
 	"origin/internal/ecs"
 	"origin/internal/ecs/components"
 	"origin/internal/ecs/systems"
+	"origin/internal/game/hearth"
 	"origin/internal/game/inventory"
 	"origin/internal/itemdefs"
 	"origin/internal/persistence/repository"
@@ -84,6 +85,101 @@ func hearthTransferEntityCount(f *hearthReturnTransferFixture) int {
 	return count
 }
 
+func TestHearthReturnPostgresLateSpawnFailureRetiresTargetInventories(t *testing.T) {
+	f := newHearthReturnTransferFixture(t, 1, true, true)
+	addHearthTransferNestedInventory(t, f, 10, 7001)
+	addHearthTransferNestedInventory(t, f, 3000, 7101)
+	want := hearthTransferInventoryData(t, f.source)
+	target := f.shards[0]
+	var err error
+	target.playerLogout, err = NewPlayerLogoutService(target.world, NewDisconnectDelayLogoutPolicy())
+	require.NoError(t, err)
+	// A conflicting logout record rejects the body after setup has loaded and
+	// indexed the entire player inventory. It must not survive in two worlds.
+	other := target.world.SpawnWithoutExternalID()
+	require.NoError(t, ecs.GetResource[ecs.DetachedEntities](target.world).PreparePlayer(10, other))
+	before := hearthTransferEntityCount(f)
+	f.run(t, f.request(t))
+
+	require.Equal(t, want, hearthTransferInventoryData(t, f.source))
+	require.Equal(t, types.InvalidHandle, target.world.GetHandleByEntityID(10))
+	refs := ecs.GetResource[ecs.InventoryRefIndex](target.world)
+	require.Zero(t, refs.OwnerEntryCount(10))
+	require.Zero(t, refs.OwnerEntryCount(7001))
+	require.Equal(t, before, hearthTransferEntityCount(f))
+}
+
+func TestHearthReturnPostgresCapacityProtectsRollbackAndCarry(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		layer, targetSpace int
+		block, success     bool
+	}{
+		{"player_only", 1, 5, false, false},
+		{"missing_nested_carry", 1, 7, false, false},
+		{"exact_capacity", 1, 8, false, true},
+		{"full_source_same_layer", 0, 0, false, true},
+		{"full_source_blocked", 0, 0, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newHearthReturnTransferFixture(t, tc.layer, true, true)
+			addHearthTransferNestedInventory(t, f, 10, 7001)
+			addHearthTransferNestedInventory(t, f, 3000, 7101)
+			want := hearthTransferInventoryData(t, f.source)
+			req := f.request(t)
+			target := f.shards[0]
+			// Activate before measuring free slots. The raw home row also
+			// exists in the live world and must not allocate a second handle.
+			target.chunkManager.RegisterEntity(9000, req.TargetX, req.TargetY, false)
+			if tc.block {
+				addHearthCollisionTestObject(target, 4000, req.TargetX, req.TargetY, nil)
+			}
+			// Body, three player roots, player bag, chest, grid and chest bag.
+			initialCapacity := f.source.world.EntityCapacity()
+			for target.world.EntityCapacity()-target.world.EntityCount() > tc.targetSpace {
+				require.NotEqual(t, types.InvalidHandle, target.world.SpawnWithoutExternalID())
+			}
+			spawn := req.SpawnTarget
+			req.SpawnTarget = func(shard *Shard, c repository.Character, state playerRuntimeState, finish playerSpawnFinalizer) (types.Handle, repository.Character, error) {
+				// A competing spawn consumes all unreserved source capacity.
+				f.source.mu.Lock()
+				for f.source.world.SpawnWithoutExternalID() != types.InvalidHandle {
+				}
+				f.source.mu.Unlock()
+				return spawn(shard, c, state, finish)
+			}
+			var resultErr error
+			onResult := req.OnResult
+			req.OnResult = func(shard *Shard, handle types.Handle, err error) {
+				resultErr = err
+				onResult(shard, handle, err)
+			}
+			f.run(t, req)
+			result := f.source
+			if tc.success {
+				require.NoError(t, resultErr)
+				result = target
+			} else {
+				require.Error(t, resultErr)
+			}
+			counts := hearthCarryWorldCounts(f)
+			require.Equal(t, 1, counts[10])
+			require.Equal(t, 1, counts[3000])
+			require.Equal(t, 1, counts[f.runtime.Index.Snapshot(10).Home.Object.ID])
+			require.Equal(t, initialCapacity, f.source.world.EntityCapacity())
+			require.Equal(t, want, hearthTransferInventoryData(t, result))
+			player := result.world.GetHandleByEntityID(10)
+			carry, ok := ecs.GetComponent[components.LiftCarryState](result.world, player)
+			require.True(t, ok)
+			require.Equal(t, result.world.GetHandleByEntityID(3000), carry.ObjectHandle)
+			health, ok := ecs.GetComponent[components.EntityHealth](result.world, player)
+			require.True(t, ok)
+			require.Equal(t, !tc.success, health.IsLying)
+			require.Equal(t, tc.success, result.actionService.isOnCooldown(result.world, player, hearth.ReturnActionID))
+		})
+	}
+}
+
 func runHearthInventoryTransfer(
 	t *testing.T,
 	f *hearthReturnTransferFixture,
@@ -144,7 +240,7 @@ func runHearthInventoryTransfer(
 	} else {
 		require.NoError(t, resultErr)
 	}
-	require.Equal(t, resultLayer, f.client.Layer)
+	require.Equal(t, resultLayer, f.client.Layer())
 	assert.Equal(t, wantData, hearthTransferInventoryData(t, f.shards[resultLayer]), "all roots and nested contents must survive restoration")
 	// The fixture has no game loop. Run ordinary chunk activation between
 	// transfers, including any pending activation/retry work.

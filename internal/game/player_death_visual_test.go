@@ -55,7 +55,7 @@ func TestPlayerDeathFxIncludesSelfExactlyOnce(t *testing.T) {
 			for _, invalidate := range []func(){
 				func() { client.InWorld.Store(false) },
 				func() { client.StreamEpoch.Store(0) },
-				func() { client.Layer++ },
+				func() { client.SetLayer(client.Layer() + 1) },
 				func() { client.CharacterID = 99 },
 			} {
 				invalidate()
@@ -64,7 +64,8 @@ func TestPlayerDeathFxIncludesSelfExactlyOnce(t *testing.T) {
 				require.Len(t, drainObjectFx(t, viewer, viewerConn), 1)
 				client.InWorld.Store(true)
 				client.StreamEpoch.Store(7)
-				client.Layer, client.CharacterID = f.shard.layer, 1
+				client.SetLayer(f.shard.layer)
+				client.CharacterID = 1
 			}
 		})
 	}
@@ -80,7 +81,7 @@ func TestPlayerDeathFxAndHearthFxKeepSeparatePositions(t *testing.T) {
 	f.firstVisible(t)
 	index := f.runtime.Index
 	*f.runtime = hearth.NewRuntime(f.shard.world, f.shard.chunkManager, f.reader,
-		f.shard.chunkManager.ObjectFactory(), objectFxTerminalSaver{hearthActivationSaver: f.saver},
+		f.shard.chunkManager.ObjectFactory(), objectFxSaver{hearthActivationSaver: f.saver},
 		behaviors.MustDefaultRegistry(), f.shard.eventBus, f.shard.logger)
 	f.runtime.Index = index
 	connections := newAttackResultFixture(t, 32)

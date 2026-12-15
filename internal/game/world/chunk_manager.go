@@ -127,7 +127,7 @@ type ChunkManager struct {
 	restoreReconciler contracts.RestoredObjectReconciler
 	logger            *zap.Logger
 
-	activationPreparer func(*core.Chunk) error
+	activationPreparer func(*core.Chunk, []*repository.Object) error
 
 	// Activation runs under streamMu; rate-limit capacity warnings across chunks.
 	lastActivationCapacityWarning time.Time
@@ -191,8 +191,9 @@ func (cm *ChunkManager) SetRestoredObjectReconciler(reconciler contracts.Restore
 
 // SetActivationPreparer installs an optional hook before any raw objects are
 // built or exposed. Configure it before activation starts. The callback runs
-// with the owning shard, stream and chunk persistence locks held.
-func (cm *ChunkManager) SetActivationPreparer(prepare func(*core.Chunk) error) {
+// with the owning shard, stream and chunk persistence locks held. The slice
+// is the current visit window. Do not retain it or inspect the unvisited tail.
+func (cm *ChunkManager) SetActivationPreparer(prepare func(*core.Chunk, []*repository.Object) error) {
 	if cm == nil {
 		return
 	}
@@ -968,6 +969,30 @@ func (cm *ChunkManager) WaitPreloaded(ctx context.Context, coord types.ChunkCoor
 	}
 }
 
+// activationWindow bounds preparation by the same drops and removal holes
+// that activation can visit. Limit speculative work on ordinary rows too when
+// few handles are free. Failed builds and live duplicates may cost no handles.
+func (cm *ChunkManager) activationWindow(coord types.ChunkCoord, objects []*repository.Object) []*repository.Object {
+	drops := cm.remainingDroppedActivations
+	free := cm.world.EntityCapacity() - cm.world.EntityCount()
+	limit := min(len(objects), free+committedDroppedActivationBudget)
+	if free > 0 && limit <= drops {
+		return objects[:limit:limit]
+	}
+	for i, raw := range objects[:limit] {
+		if raw == nil || raw.DeletedAt.Valid || raw.TypeID == _const.DroppedItemTypeID {
+			if drops == 0 {
+				return objects[:i:i]
+			}
+			drops--
+		} else if free == 0 && !cm.world.Alive(cm.world.GetHandleByEntityID(types.EntityID(raw.ID))) {
+			cm.warnActivationCapacity(coord, len(objects)-i)
+			return objects[:i:i]
+		}
+	}
+	return objects[:limit:limit]
+}
+
 // activateChunkInternal activates a chunk by building entities from raw objects.
 // The caller holds the owning shard and stream locks.
 func (cm *ChunkManager) activateChunkInternal(coord types.ChunkCoord, chunk *core.Chunk) error {
@@ -984,16 +1009,21 @@ func (cm *ChunkManager) activateChunkInternal(coord types.ChunkCoord, chunk *cor
 	if state == types.ChunkStateUnloaded || state == types.ChunkStateLoading {
 		return ErrChunkNotLoaded
 	}
-	if cm.activationPreparer != nil {
-		if err := cm.activationPreparer(chunk); err != nil {
-			return fmt.Errorf("prepare chunk activation %v: %w", coord, err)
-		}
-	}
-
 	rawStart, rawObjects := chunk.GetRawActivationObjects()
 	if state == types.ChunkStateActive && len(rawObjects) == 0 {
 		cm.clearActivationRetry(coord)
 		return nil
+	}
+	if cm.activationPreparer != nil && len(rawObjects) > 0 {
+		window := cm.activationWindow(coord, rawObjects)
+		if len(window) > 0 {
+			if err := cm.activationPreparer(chunk, window); err != nil {
+				return fmt.Errorf("prepare chunk activation %v: %w", coord, err)
+			}
+			// Preparation may replace rows or reallocate the cache.
+			rawStart, rawObjects = chunk.GetRawActivationObjects()
+		}
+		rawObjects = rawObjects[:min(len(window), len(rawObjects))]
 	}
 	rawInventoriesByOwner := chunk.GetRawInventoriesByOwner()
 	var retainedStorage [committedDroppedActivationBudget]*repository.Object
@@ -1009,7 +1039,7 @@ func (cm *ChunkManager) activateChunkInternal(coord types.ChunkCoord, chunk *cor
 	for index, raw := range rawObjects {
 		// Durable removal leaves a hole instead of shifting an arbitrary backlog.
 		// Such holes share the drop budget and disappear with the visited prefix.
-		if raw == nil {
+		if raw == nil || raw.DeletedAt.Valid {
 			if cm.remainingDroppedActivations == 0 {
 				break
 			}
@@ -1023,9 +1053,9 @@ func (cm *ChunkManager) activateChunkInternal(coord types.ChunkCoord, chunk *cor
 			}
 			cm.remainingDroppedActivations--
 		}
-		// An active chunk may also hold a raw cache entry for an already live
-		// transferred object. Its ECS entity is authoritative.
-		if state == types.ChunkStateActive && cm.world.Alive(cm.world.GetHandleByEntityID(types.EntityID(raw.ID))) {
+		// A retained cache row must never replace the authoritative live handle,
+		// including on first activation after a transfer.
+		if cm.world.Alive(cm.world.GetHandleByEntityID(types.EntityID(raw.ID))) {
 			visited = index + 1
 			continue
 		}

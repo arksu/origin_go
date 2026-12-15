@@ -41,7 +41,7 @@ func TestActivationPreparerRunsBeforeBuildAndReadsUpdatedRawObjects(t *testing.T
 		require.True(t, prepared, "preparation must finish before the first BuildForChunk")
 		builds++
 	})
-	cm.SetActivationPreparer(func(current *core.Chunk) error {
+	cm.SetActivationPreparer(func(current *core.Chunk, raw []*repository.Object) error {
 		require.Same(t, chunk, current)
 		require.Zero(t, cm.world.EntityCount())
 		require.Empty(t, current.GetHandles())
@@ -87,7 +87,7 @@ func TestActivationPreparerFailureDoesNotBuildOrExposeObjects(t *testing.T) {
 			chunk := newActivationPreparerChunk(cm, raw)
 			chunk.SetState(state)
 			failure := errors.New("ownership preparation failed")
-			cm.SetActivationPreparer(func(*core.Chunk) error { return failure })
+			cm.SetActivationPreparer(func(*core.Chunk, []*repository.Object) error { return failure })
 
 			require.ErrorIs(t, cm.activateChunkInternal(chunk.Coord, chunk), failure)
 			require.Equal(t, state, chunk.GetState())
@@ -128,7 +128,7 @@ func TestActivationPreparerRunsOnlyAfterPersistenceAndStateGuards(t *testing.T) 
 				defer gate.ioMu.Unlock()
 			}
 			calls := 0
-			cm.SetActivationPreparer(func(*core.Chunk) error { calls++; return nil })
+			cm.SetActivationPreparer(func(*core.Chunk, []*repository.Object) error { calls++; return nil })
 
 			require.ErrorIs(t, cm.activateChunkInternal(chunk.Coord, chunk), test.err)
 			require.Zero(t, calls)
@@ -158,8 +158,7 @@ func TestActivationPreparerRunsOnCapacityRetryAndReactivation(t *testing.T) {
 	first, second := activationPreparerObject(9501), activationPreparerObject(9502)
 	chunk := newActivationPreparerChunk(cm, first, second)
 	var preparedIDs [][]int64
-	cm.SetActivationPreparer(func(current *core.Chunk) error {
-		_, raw := current.GetRawActivationObjects()
+	cm.SetActivationPreparer(func(current *core.Chunk, raw []*repository.Object) error {
 		ids := make([]int64, 0, len(raw))
 		for _, object := range raw {
 			ids = append(ids, object.ID)
@@ -197,6 +196,64 @@ func TestActivationPreparerRunsOnCapacityRetryAndReactivation(t *testing.T) {
 	require.Len(t, chunk.GetHandles(), 2)
 }
 
+func TestActivationSkipsLiveAndDeletedRowsBeforeBuilding(t *testing.T) {
+	installCapacityObjectDefinitions(t)
+	for _, state := range []types.ChunkState{types.ChunkStatePreloaded, types.ChunkStateInactive, types.ChunkStateActive} {
+		t.Run(state.String(), func(t *testing.T) {
+			cm, _ := newCapacityChunkManager(t, 4)
+			existing := cm.world.Spawn(9501, nil)
+			deleted := activationPreparerObject(9502)
+			deleted.DeletedAt.Valid = true
+			chunk := newActivationPreparerChunk(cm, activationPreparerObject(9501), deleted, activationPreparerObject(9503))
+			chunk.SetState(state)
+			require.NoError(t, cm.activateChunkInternal(chunk.Coord, chunk))
+			require.Equal(t, existing, cm.world.GetHandleByEntityID(9501))
+			require.Equal(t, types.InvalidHandle, cm.world.GetHandleByEntityID(9502))
+			require.True(t, cm.world.Alive(cm.world.GetHandleByEntityID(9503)))
+			require.Equal(t, 2, cm.world.EntityCount())
+			require.Empty(t, chunk.GetRawObjects())
+		})
+	}
+}
+
+func TestActivationPreparerBoundsLargeBacklogAndNeverBuildsAnUnpreparedTail(t *testing.T) {
+	installCapacityObjectDefinitions(t)
+	cm, _ := newCapacityChunkManager(t, 2)
+	objects := make([]*repository.Object, 10_000)
+	objects[0] = activationPreparerObject(9501)
+	objects[2] = activationPreparerObject(9502)
+	objects[3] = activationPreparerObject(9503)
+	chunk := newActivationPreparerChunk(cm, objects...)
+	cm.remainingDroppedActivations = 1
+	var sizes []int
+	cm.SetActivationPreparer(func(_ *core.Chunk, rows []*repository.Object) error {
+		require.Equal(t, len(rows), cap(rows))
+		sizes = append(sizes, len(rows))
+		return nil
+	})
+	require.NoError(t, cm.activateChunkInternal(chunk.Coord, chunk))
+	require.Equal(t, []int{4}, sizes)
+	require.Len(t, chunk.GetRawObjects(), len(objects)-3)
+	require.Equal(t, types.InvalidHandle, cm.world.GetHandleByEntityID(9503))
+	cm.remainingDroppedActivations = committedDroppedActivationBudget
+	require.NoError(t, cm.activateChunkInternal(chunk.Coord, chunk))
+	require.Equal(t, []int{4}, sizes, "a full shard must not repeat preparation")
+	require.True(t, cm.world.Despawn(cm.world.GetHandleByEntityID(9501)))
+	require.NoError(t, cm.activateChunkInternal(chunk.Coord, chunk))
+	require.Equal(t, []int{4, 1 + committedDroppedActivationBudget}, sizes)
+	require.True(t, cm.world.Alive(cm.world.GetHandleByEntityID(9503)))
+}
+
+func TestActivationWindowHonorsDropAndCapacityBudgets(t *testing.T) {
+	cm, chunk := newActivationBacklogFixture(t, 10000, false)
+	objects := chunk.GetRawObjects()
+	for _, remaining := range []int{0, 1, 37, committedDroppedActivationBudget} {
+		cm.remainingDroppedActivations = remaining
+		require.Len(t, cm.activationWindow(chunk.Coord, objects), remaining)
+	}
+	require.Zero(t, testing.AllocsPerRun(100, func() { cm.activationWindow(chunk.Coord, objects) }))
+}
+
 func TestActivationPreparerUsesCurrentSuffixAfterRetainedBuildFailure(t *testing.T) {
 	installCapacityObjectDefinitions(t)
 	cm, _ := newCapacityChunkManager(t, 2)
@@ -205,9 +262,9 @@ func TestActivationPreparerUsesCurrentSuffixAfterRetainedBuildFailure(t *testing
 	invalid.TypeID = 9499
 	chunk := newActivationPreparerChunk(cm, invalid, activationPreparerObject(9502), activationPreparerObject(9503))
 	calls := 0
-	cm.SetActivationPreparer(func(current *core.Chunk) error {
+	cm.SetActivationPreparer(func(current *core.Chunk, raw []*repository.Object) error {
 		calls++
-		start, raw := current.GetRawActivationObjects()
+		start, _ := current.GetRawActivationObjects()
 		if calls == 1 {
 			require.Zero(t, start)
 			require.Len(t, raw, 3)

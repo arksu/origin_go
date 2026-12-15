@@ -57,13 +57,19 @@ type Client struct {
 	disconnectPending      bool
 	writeBuf               *bufio.Writer
 	CharacterID            types.EntityID
-	Layer                  int
+	layer                  atomic.Int64
 	StreamEpoch            atomic.Uint32
 	InWorld                atomic.Bool
 	criticalSendFailed     atomic.Bool
 
 	DeadObserverDeadlineUnixMs atomic.Int64
 }
+
+// Layer can change on a transfer worker while the connection receives input.
+// Read it once when choosing a command inbox and stamping the command.
+func (c *Client) Layer() int { return int(c.layer.Load()) }
+
+func (c *Client) SetLayer(layer int) { c.layer.Store(int64(layer)) }
 
 // SendError sends an error message to the client
 func (c *Client) SendError(errorCode netproto.ErrorCode, errorMsg string) {
@@ -208,6 +214,14 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.clientsMu.Lock()
+	// HTTP shutdown does not wait for upgraded sockets. Register both loops
+	// before Stop can snapshot this client, including while onConnect runs.
+	if s.ctx.Err() != nil {
+		s.clientsMu.Unlock()
+		conn.Close()
+		return
+	}
+	s.wg.Add(2)
 	s.clients[client.ID] = client
 	s.clientsMu.Unlock()
 
@@ -215,7 +229,6 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		s.onConnect(client)
 	}
 
-	s.wg.Add(2)
 	go client.readLoop()
 	go client.writeLoop()
 }

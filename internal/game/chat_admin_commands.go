@@ -652,6 +652,10 @@ func (h *ChatAdminCommandHandler) ExecutePendingDestroy(w *ecs.World, playerID, 
 		h.sendSystemMessage(playerID, "Object destruction target is unavailable.")
 		return
 	}
+	if !objectRemovalAllowed(h.behaviorRegistry, info.Behaviors) {
+		h.sendSystemMessage(playerID, "This object cannot be destroyed.")
+		return
+	}
 	if info.Transient {
 		if h.transientRemover == nil {
 			h.sendSystemMessage(playerID, "Object destruction is unavailable.")

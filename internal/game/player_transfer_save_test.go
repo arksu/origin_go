@@ -62,7 +62,8 @@ func testPlayerTransferSaveFailure(t *testing.T, failure string) {
 	ecs.AddComponent(w, container, components.InventoryContainer{OwnerID: playerID, Kind: constt.InventoryHand, Version: 1})
 	ecs.AddComponent(w, player, components.InventoryOwner{Inventories: []components.InventoryLink{{OwnerID: playerID, Kind: constt.InventoryHand, Handle: container}}})
 	ecs.GetResource[ecs.CharacterEntities](w).Add(playerID, player, time.Now().Add(time.Hour))
-	client := &network.Client{ID: 1, CharacterID: playerID, Layer: 1}
+	client := &network.Client{ID: 1, CharacterID: playerID}
+	client.SetLayer(1)
 	client.InWorld.Store(true)
 
 	// All cases reject before persistence without a database or background worker.
@@ -101,7 +102,7 @@ func testPlayerTransferSaveFailure(t *testing.T, failure string) {
 	}
 	require.Same(t, client, shard.Clients[playerID])
 	require.True(t, client.InWorld.Load())
-	require.Equal(t, 1, client.Layer)
+	require.Equal(t, 1, client.Layer())
 	require.True(t, w.Alive(player))
 	require.True(t, w.Alive(container))
 	require.Equal(t, player, w.GetHandleByEntityID(playerID))

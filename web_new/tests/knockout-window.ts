@@ -7,6 +7,7 @@ import { useGameStore } from '../src/stores/gameStore'
 import { useActionCooldownStore } from '../src/stores/actionCooldownStore'
 import { gameConnection } from '../src/network/GameConnection'
 import { timeSync } from '../src/network/TimeSync'
+import { HEARTH_RETURN_ACTION } from '../src/game/hud/actionCatalog'
 
 // A disposable storage adapter reports window reads/writes without accessing
 // browser profile data. Old KO coordinates deliberately disagree with the center.
@@ -26,6 +27,8 @@ createApp(defineComponent({ setup() {
   game.setConnectionState('connected')
   setWorldParams(12, 4, true)
   game.setPlayerEnterWorld(17, 'KO fixture', 7)
+  game.setGameActionList([{ id: HEARTH_RETURN_ACTION, label: 'Travel to Hearth Fire',
+    menuIcon: '/assets/game/obj/hearth_fire/flame/frame_1.png', targetKind: 'none' }])
   function stats(knockedOut: boolean, lying: boolean, canStand: boolean, deadline = clock.serverNow() + 60000) {
     game.setPlayerStats({ isKnockedOut: knockedOut, isLying: lying, canStandUp: canStand, koUntilMs: knockedOut ? deadline : 0 })
   }
@@ -44,6 +47,7 @@ createApp(defineComponent({ setup() {
       control('Confirm standing', () => stats(false, false, false)),
       control('New KO', () => { game.setDeathDialog(null); stats(true, true, false) }),
       control('Resize', () => { width.value = 650; height.value = 450 }),
+      control('Narrow', () => { width.value = 320; height.value = 500 }),
       control('Touch drag', () => {
         const header = document.querySelector<HTMLElement>('#ko-layer .header')
         if (!header) return

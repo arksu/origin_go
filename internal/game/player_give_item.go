@@ -3,7 +3,6 @@ package game
 import (
 	"origin/internal/ecs"
 	"origin/internal/ecs/components"
-	"origin/internal/ecs/systems"
 	"origin/internal/game/behaviors/contracts"
 	"origin/internal/game/inventory"
 	netproto "origin/internal/network/proto"
@@ -39,11 +38,7 @@ func (s *Shard) skullGranted(playerID types.EntityID, playerHandle types.Handle,
 
 func publishPlayerGiveItemResult(world *ecs.World, playerID types.EntityID, playerHandle types.Handle, result *inventory.GiveItemResult, executor *inventory.InventoryExecutor, sender playerGiveItemSender) {
 	if result.Success && len(result.UpdatedContainers) > 0 && sender != nil {
-		states := executor.ConvertContainersToStates(world, result.UpdatedContainers)
-		updated := make([]*netproto.InventoryState, 0, len(states))
-		for _, state := range states {
-			updated = append(updated, systems.BuildInventoryStateProto(state))
-		}
+		updated := executor.BuildInventoryStates(world, result.UpdatedContainers)
 		if len(updated) > 0 {
 			sender.SendInventoryOpResult(playerID, &netproto.S2C_InventoryOpResult{
 				OpId:    0,

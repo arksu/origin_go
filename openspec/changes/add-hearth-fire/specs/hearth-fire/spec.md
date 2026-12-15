@@ -37,11 +37,11 @@ A newly created character SHALL enter the world without an active hearth. Charac
 
 ### Requirement: Manual construction is available immediately
 
-All characters SHALL be able to construct a hearth without a skill or discovery prerequisite. The recipe SHALL require exactly five branches and no other materials. Other characters SHALL be allowed to contribute materials and construction work under the existing cooperative building rules.
+All characters SHALL be able to construct a hearth without a skill or discovery prerequisite. The recipe SHALL require exactly two branches and no other materials. Other characters SHALL be allowed to contribute materials and construction work under the existing cooperative building rules.
 
 #### Scenario: New character starts a hearth
 - **WHEN** a new character selects hearth construction at a valid location
-- **THEN** no additional skill or discovery SHALL be required and the site SHALL require five branches
+- **THEN** no additional skill or discovery SHALL be required and the site SHALL require two branches
 
 #### Scenario: Helpers contribute
 - **WHEN** several characters contribute to a hearth site
@@ -49,15 +49,15 @@ All characters SHALL be able to construct a hearth without a skill or discovery 
 
 ### Requirement: Construction charges each worker for their branches
 
-Processing one branch SHALL take two seconds and cost eight stamina through ordinary construction mechanics. One worker processing all five branches SHALL require ten seconds of work and forty stamina. Cooperative work SHALL accelerate completion normally, with each worker paying only for the branches they process.
+Processing one branch SHALL take two seconds and cost eight stamina through ordinary construction mechanics. One worker processing both branches SHALL require four seconds of work and sixteen stamina. Cooperative work SHALL accelerate completion normally, with each worker paying only for the branches they process.
 
 #### Scenario: Solo construction
-- **WHEN** one character processes all five branches without interruption
-- **THEN** work SHALL total ten seconds and forty stamina
+- **WHEN** one character processes both branches without interruption
+- **THEN** work SHALL total four seconds and sixteen stamina
 
 #### Scenario: Shared costs
-- **WHEN** one builder processes two branches and another processes three
-- **THEN** their construction costs SHALL be sixteen and twenty-four stamina respectively
+- **WHEN** two builders each process one branch
+- **THEN** each builder SHALL spend eight stamina
 
 ### Requirement: The actual finisher receives the hearth
 
@@ -112,7 +112,12 @@ Completing a new hearth SHALL atomically change runtime ownership and convert th
 
 ### Requirement: Permanent death clears the active home
 
-Permanent death SHALL immediately mark the owner PendingTerminal and make its runtime home ineligible; the surface owner SHALL then revoke the latest association. After releasing the source shard lock, the current update or attachment call SHALL synchronously finish conversion to an ordinary unlit campfire and its save under the surface lock before returning, including death on another layer. Work SHALL NOT carry over to another tick. An unloaded hearth SHALL be converted without activation. Hearth loading and saving SHALL use five-second contexts, without nesting shard locks or adding an atomic corpse-and-character guarantee. Hearth inheritance and descendant spawning SHALL NOT be added.
+Permanent death SHALL immediately mark the owner PendingTerminal and make its runtime home ineligible. After releasing the source lock, the update or attachment SHALL synchronously revoke the latest association and save an ordinary unlit campfire under the surface lock before returning, even for cross-layer death. Conversion SHALL NOT require activation, nested shard locks or another tick.
+
+#### Scenario: Limit the scope of terminal saving
+- **WHEN** a death requires Hearth loading and saving
+- **THEN** each operation SHALL use a five-second context without requiring atomic corpse and character persistence
+- **AND** death SHALL NOT add Hearth inheritance or descendant spawning
 
 #### Scenario: Death before acquiring a home
 - **WHEN** a character permanently dies without an active hearth
@@ -151,7 +156,12 @@ Permanent death SHALL immediately mark the owner PendingTerminal and make its ru
 
 ### Requirement: Terminal deletion cannot orphan an active hearth
 
-REST character deletion SHALL execute the account-scoped soft delete and Hearth cleanup in one surface-shard critical section. Only a confirmed single-row deletion SHALL mark terminal ownership and perform ordinary-campfire conversion and synchronous saving before returning HTTP 204. Zero affected rows SHALL preserve the existing 204 no-op without touching ownership. The existing authorization and online-deletion policy SHALL remain unchanged; cleanup SHALL NOT disconnect the character, remove an online body, fabricate a corpse or emit character-location death FX. An invalid saved association to a deleted character SHALL NOT restore an active home.
+REST character deletion SHALL perform account-scoped soft deletion and Hearth cleanup in one surface critical section. Only one confirmed deletion SHALL mark ownership terminal, convert the Hearth to an ordinary unlit campfire and synchronously save before HTTP 204. Zero rows SHALL return 204 without touching ownership. A saved link to a deleted character SHALL NOT restore a home.
+
+#### Scenario: Preserve existing deletion policy
+- **WHEN** a character is deleted through REST
+- **THEN** authorization and online-deletion policy SHALL remain unchanged
+- **AND** cleanup SHALL NOT disconnect a player, remove an online body, create a corpse or emit death FX
 
 #### Scenario: Offline character is explicitly deleted
 - **WHEN** an authorized character deletion removes an offline owner who has an active hearth
@@ -182,7 +192,7 @@ REST character deletion SHALL execute the account-scoped soft delete and Hearth 
 
 ### Requirement: Hearth placement uses standard build tile rules
 
-A hearth SHALL occupy one tile by one tile with identical construction and collision bounds. At placement admission, standard build validation SHALL check the full result collider footprint against recipe `disallowedTiles: [1, 3, 50, 53, 56, 255]` (DeepWater, ShallowWater, Swamp1/2/3 and Void). Other known tile IDs SHALL remain eligible. Ordinary build timing SHALL be preserved without an additional final terrain recheck or placement layer policy; existing Hearth construction completion SHALL remain surface-only.
+A Hearth SHALL have identical one-tile square construction and collision bounds. Standard build admission SHALL check the full result collider against `disallowedTiles: [1, 3, 50, 53, 56, 255]` (DeepWater, ShallowWater, Swamp1/2/3, Void), allowing other known tiles. It SHALL preserve ordinary build timing without a new placement-layer policy or final terrain check. Hearth completion SHALL remain surface-only.
 
 #### Scenario: Allowed terrain
 - **WHEN** the full footprint occupies loaded known tiles outside the recipe's forbidden list
@@ -218,13 +228,25 @@ The owner SHALL be able to walk through their active hearth. Other players and a
 
 ### Requirement: The hearth footprint stays reserved against placement
 
-No construction or manual put-down of a carried world object SHALL overlap an active hearth's footprint, even when performed by the owner. Validation SHALL consider the complete placed footprint rather than only its anchor. Movement passage permission SHALL NOT grant structural placement permission. Manual put-down SHALL validate at request and final application, before restoring the object's runtime. Forced drops during logout, death and failed transfers are outside the manual put-down requirement.
+Construction and manual put-down on all layers SHALL reject overlap anywhere in the placed footprint with an active Hearth, including the owner's. Both SHALL check admission and final application using the same bounded live collider query, independent of behavior or passage permission. Logout, death and failed-transfer forced drops are outside this manual placement rule.
 
-For manual put-down on every layer, the server SHALL use the saved original collider and its masks, or the optional `lift.placementSize` for colliderless objects (log_x 24x6, log_y 6x24 world units; default 2x2 with Layer/Mask 1). Dimensions SHALL be finite and positive when configured. These dimensions SHALL NOT change colliderless pickup, movement collision or approach phantom behavior.
+#### Scenario: Check a carried object's complete footprint
+- **WHEN** a player requests put-down or the server is about to restore the carried object's runtime
+- **THEN** it SHALL use the saved original collider and masks, or for colliderless objects the optional finite positive `lift.placementSize` (log_x 24×6, log_y 6×24 world units, default 2×2, Layer/Mask 1)
+- **AND** this override SHALL NOT affect pickup, movement collision or approach phantoms
 
-Construction placement on every layer SHALL use the collider and masks of the current result definition at request admission before creating new pending/phantom state, and again at final placement before allocating an ID or creating the site. The final check SHALL resolve the current result definition again. Collision refusal SHALL use `BUILD_PENDING_FAILED`. A final refusal SHALL clear the current pending/phantom through ordinary cancellation without creating a site or allocating an ID. Standard recipe terrain rules SHALL remain admission-only.
+#### Scenario: Check the current construction result
+- **WHEN** admitting construction before creating pending or phantom state, or completing placement before allocating an ID or creating a site
+- **THEN** the server SHALL resolve the current result definition at each check and use its collider and masks
+- **AND** collision SHALL report `BUILD_PENDING_FAILED` and final rejection SHALL cancel the current pending state and phantom normally without allocating an ID or creating a site
+- **AND** standard terrain validation SHALL remain admission-only
 
-Both paths SHALL reuse one generic bounded spatial query and overlap check over loaded live `Transform`/`Collider` with ordinary movement mask compatibility, excluding the actor, carried object when applicable, and candidates with a phantom. Each service SHALL reuse its own 4096-handle buffer with 1024-cell and 4096-visit query budgets. Exact edge/corner contact SHALL be allowed. Hearth behavior, ownership and owner passage permission SHALL NOT affect this check; ordinary objects and construction sites SHALL also block intersecting placement. Existing chunk admission checks SHALL remain; neighboring chunk readiness and deferred activation SHALL NOT add placement restrictions. A missing spatial index or bounded spatial query failure SHALL reject placement without loading data.
+#### Scenario: Bound each placement query
+- **WHEN** either service checks placement
+- **THEN** it SHALL reuse its own 4096-handle buffer and limit the spatial query to 1024 cells and 4096 visits
+- **AND** it SHALL check loaded live `Transform` and `Collider` pairs with movement-compatible masks, including ordinary objects and construction sites, excluding the actor, the carried object and phantoms
+- **AND** exact edge or corner contact SHALL be allowed
+- **AND** a missing index or query failure SHALL reject without loading data, preserving existing chunk admission without requiring neighboring chunk readiness or deferred activation
 
 #### Scenario: Construction crosses a hearth boundary
 - **WHEN** the owner or another player requests construction whose anchor is outside the hearth but whose result footprint intersects it
@@ -292,13 +314,30 @@ The world object SHALL be named `Hearth Fire`, without the owner's name, and SHA
 
 ### Requirement: Linked hearths expose a reusable text window
 
-RMB SHALL select the hearth's single `open` context action without a menu and use the existing approach/link/validation path. Every player MAY inspect an active hearth. After validating live player/target handles, current ownership and their exact link, the server SHALL send `Hearth Fire` with an `Owner` field containing the owner's character name. The name SHALL be copied from the finishing character's server appearance or `character.name` in the existing ownership queries. Known runtime metadata SHALL win over SQL; opening SHALL perform no SQL and SHALL work for offline owners.
+Any player MAY inspect an active Hearth. RMB SHALL select its single `open` action without a menu via normal approach and link validation. Only after validating both live handles, current ownership and their exact link SHALL the server send a `Hearth Fire` snapshot with `Owner` then `Last seen at`. Opening SHALL work for offline owners without SQL or push updates.
 
-The next field SHALL be `Last seen at`, derived at open time from the owner's `character.last_ping_at` or a newer received ping in memory and the current tick's wall Unix milliseconds. A missing timestamp SHALL show `Unknown`; a future timestamp or age below one minute SHALL show `just now`. Otherwise the value SHALL show whole minutes, hours or days rounded down with singular/plural English units followed by `ago`. No push updates SHALL be introduced.
+#### Scenario: Source the owner's identity and activity
+- **WHEN** constructing or loading a home
+- **THEN** the server SHALL copy the finisher's appearance name or `character.name` from the existing ownership queries, preserving known runtime metadata
+- **AND** login and existing single and batched ownership reads SHALL hydrate `character.last_ping_at` without replacing newer received pings
+- **AND** the mutex-protected character index SHALL retain pings separately from homes through construction, replacement, reconnect and cross-layer play
+- **AND** receiving a ping SHALL require no ECS access or shard lock and the activity migration SHALL add `last_ping_at` without further protocol or renderer changes
 
-An authenticated session's disconnect SHALL atomically set `is_online=false` and record server wall time, independently of delayed body removal. Existing stale-session rejection SHALL precede persistence. Duplicate offline transitions SHALL NOT change the timestamp, and delayed writes SHALL NOT reduce it. Death's existing offline write SHALL NOT record a disconnect. Normal shutdown SHALL record the shutdown-start wall time for remaining online characters of the region in one batch after network/auth work drains; startup online-flag recovery SHALL preserve the previous timestamp because crash time is unknown. These writes SHALL run outside shard locks with independent five-second contexts, logging failures without retries or publishing unconfirmed metadata.
+#### Scenario: Display elapsed time since a received ping
+- **WHEN** a window opens
+- **THEN** the server SHALL compare the latest saved or received ping with the current tick's wall Unix milliseconds, independently of disconnect time
+- **AND** missing history SHALL display `Unknown`, future or sub-minute ages `just now`, otherwise whole minutes, hours or days rounded down with singular or plural English units followed by `ago`
 
-Received ping time SHALL be retained separately from the current home in the existing mutex-protected character index. Login character data and the existing single/batched ownership queries SHALL hydrate it without replacing a newer runtime timestamp. First construction, replacement and reconnect SHALL preserve it, including cross-layer sessions. Live pings SHALL update metadata without accessing ECS or acquiring shard locks. The character-activity migration adds `last_ping_at`; no protocol or renderer change SHALL be needed. Disconnect timestamps SHALL retain their separate storage semantics and SHALL NOT determine the last-seen field.
+#### Scenario: Record a disconnect independently of body removal
+- **WHEN** an authenticated session disconnects after stale-session checks
+- **THEN** the server SHALL atomically set `is_online=false` and record server wall time without waiting for body removal
+- **AND** repeated offline transitions SHALL preserve the timestamp, delayed writes SHALL NOT reduce it and death's offline write SHALL NOT record a disconnect
+
+#### Scenario: Preserve disconnect history across shutdown
+- **WHEN** normal shutdown drains network and authentication work
+- **THEN** one batch SHALL record shutdown-start wall time for remaining online characters in the region
+- **AND** startup online-flag recovery SHALL preserve the previous timestamp because crash time is unknown
+- **AND** disconnect and shutdown writes SHALL use independent five-second contexts outside shard locks and log failures without retries or publishing unconfirmed metadata
 
 #### Scenario: Last seen survives offline restoration
 - **WHEN** an offline owner's hearth is restored after restart
@@ -346,9 +385,12 @@ One client component over `GameWindow` SHALL render server-provided text in orde
 
 ### Requirement: Return uses the ordinary timed action interface
 
-`Travel to Hearth Fire` SHALL be available through the existing Actions menu and use ordinary progress and cooldown presentation. One accepted attempt SHALL take five seconds of interruptible progress and cost no stamina. Travel Weariness SHALL NOT be introduced. Without an active home, the action SHALL be rejected with a clear message.
+`Travel to Hearth Fire` SHALL use the Actions menu and ordinary progress and cooldown presentation. The server SHALL convert five interruptible seconds to ticks using configured TickRate before publishing the action registry. There SHALL be no stamina charge or Travel Weariness. A missing home SHALL give a clear rejection.
 
-Before the action registry is published, its duration SHALL be converted to execution ticks using the configured TickRate. Accepted admission SHALL stop prior movement and retire existing build/craft/link interactions through their ordinary cleanup before progress starts; rejected admission SHALL NOT perform this cleanup.
+#### Scenario: Admit return before retiring interactions
+- **WHEN** return is accepted
+- **THEN** prior movement SHALL stop and build, craft and link interactions SHALL use ordinary cleanup before progress begins
+- **AND** rejected admission SHALL NOT perform that cleanup
 
 #### Scenario: Ordinary successful channel
 - **WHEN** an eligible character activates return and waits without interruption
@@ -442,6 +484,21 @@ Return SHALL allow a cave or other underground origin, including transfer to the
 - **WHEN** destination spawning fails after transfer preparation
 - **THEN** ordinary rollback SHALL restore the source body and carry state without granting return success
 
+#### Scenario: Roll back with a full source world
+- **WHEN** other spawns use the remaining free capacity while transfer prepares a blocked target
+- **THEN** the source SHALL retain enough slots for the player, carried object and both inventory trees
+- **AND** restoration SHALL preserve the original fractional position, heading and posture without rereading inventories or rechecking destination eligibility at the source
+
+#### Scenario: Late target rejection
+- **WHEN** target setup fails after the player inventories have been loaded and indexed
+- **THEN** cleanup SHALL remove only the failed attempt's containers and index entries, including nested ones
+- **AND** the original inventory and carry state SHALL remain available on rollback
+
+#### Scenario: Publish the transfer outcome
+- **WHEN** transfer or rollback attaches the player to a new world entry
+- **THEN** the client SHALL receive the restored carry state or the ordinary recovery warning after that entry
+- **AND** each inbound command SHALL use one layer snapshot for routing
+
 ### Requirement: Return cooldown commits only on successful relocation
 
 Return SHALL use the existing independent persisted action cooldown of six minutes. It SHALL start only when the authoritative destination body successfully spawns, not at request admission, progress completion, or socket acknowledgement. Cancellation, rejection, timeout, and rolled-back transfer SHALL NOT start it. Offline time SHALL count under existing cooldown rules.
@@ -482,11 +539,18 @@ After active knockout ends, the knockout window SHALL show `Travel to Hearth Fir
 
 ### Requirement: Login fallback differs from voluntary return
 
-Normal world-entry spawning SHALL try the saved player position, the current exact hearth if one exists, nearby positions around the saved player position, then existing random-spawn fallback. Without an active hearth, the home stage SHALL be skipped without creating an object or failing merely because ownership is absent. Existing reattachment of a still-live detached body SHALL stay first and unchanged. Login recovery SHALL NOT turn voluntary return into a nearby-position search.
+Login SHALL first reattach a live detached body, then try the saved position, exact current Hearth if available, nearby saved-position candidates and existing random spawn in order. Missing ownership SHALL skip the Hearth without creating one or causing failure. Each candidate SHALL retain its layer and the character's runtime KO and combat state. Voluntary return SHALL NOT search nearby.
 
-Candidates SHALL retain their owning layer and original runtime KO/combat state. Cross-layer login SHALL preserve lying pose, update the client layer and synchronously reuse existing UpdateCharacterPositionAndLayer with an independent bounded context after body creation; ordinary position-write failure SHALL retain the stock transfer warning policy and authoritative body. No new query/schema or atomic checkpoint SHALL be added. Offline runtime caches SHALL be retired at successful attachment under the attached body's shard lock, before a later disconnect/expiry can publish a newer snapshot.
+#### Scenario: Finalize a login candidate
+- **WHEN** a login candidate succeeds
+- **THEN** the owning shard lock SHALL cover body creation, character registration and attachment or logout
+- **AND** successful attachment SHALL retire offline runtime caches under that lock before a later disconnect or expiry can publish a newer snapshot
 
-For every successful candidate, body creation, character registration and attachment or logout SHALL share the owning shard lock. The cross-layer position write SHALL remain outside that lock, after finalization, without a later attachment or logout based on the spawned handle.
+#### Scenario: Recover on another layer
+- **WHEN** a cross-layer candidate succeeds
+- **THEN** the server SHALL preserve lying pose and update the client layer
+- **AND** after finalization outside the lock it SHALL synchronously reuse `UpdateCharacterPositionAndLayer` with an independent bounded context, without a new query, schema, atomic checkpoint or subsequent attachment or logout based on the spawned handle
+- **AND** failure of this ordinary write SHALL retain the authoritative body and existing transfer warning policy
 
 #### Scenario: Permanent death during cross-layer login position write
 - **WHEN** the login position write is delayed and a world update kills the newly spawned player
@@ -526,7 +590,12 @@ For every successful candidate, body creation, character registration and attach
 
 ### Requirement: Runtime transitions precede persistence
 
-Construction SHALL apply its object and ownership changes as one synchronous operation in the owning surface world before serialization and SQL. Its call SHALL return success only after the construction transaction commits. Known runtime state SHALL remain authoritative over loaded data, including known absence and terminal state. All Hearth reads and saves, including death and REST cleanup, SHALL execute synchronously under the owning surface shard lock with a five-second context per read or transaction. Cross-layer death cleanup SHALL complete after source unlock and before the current call returns without nesting shard locks. Hearth SHALL NOT add a save queue, SQL retry, asynchronous acknowledgment, durable operation journal or runtime rollback.
+Construction SHALL change objects and ownership together on the surface before serialization and SQL and report success only after commit. Known runtime state including absence and terminal state SHALL prevail. All Hearth reads and saves, including death and REST cleanup, SHALL run synchronously under the surface lock with five seconds per read or transaction.
+
+#### Scenario: Finish on the owning shard
+- **WHEN** terminal work originates on another layer
+- **THEN** cleanup SHALL finish after source unlock and before the current call returns without nesting shard locks
+- **AND** Hearth SHALL NOT add a save queue, SQL retry, asynchronous acknowledgment, durable operation journal or runtime rollback
 
 #### Scenario: Database is slow after construction
 - **WHEN** a character completes a Hearth while its save is delayed
@@ -549,7 +618,12 @@ Construction SHALL apply its object and ownership changes as one synchronous ope
 
 ### Requirement: Construction saves its final objects and association synchronously
 
-After final-branch processing, transforms and runtime index replacement, construction SHALL serialize its final objects and use one existing `WithTx` call with a five-second context to save the new Hearth, the previous unlit campfire if present, `character_hearth` and the durable object-ID watermark. Ordinary object/chunk dirty flags SHALL remain set, and a previous raw chunk's pin SHALL remain held until saving returns. Serialization, SQL or commit errors and an association affected-row count other than one SHALL stop the entire server, without runtime rollback, SQL retry or a construction save queue. Character, inventory, material, stamina and corpse persistence SHALL remain independent.
+After processing the final branch, transforming objects and updating the runtime index, construction SHALL serialize and save the new Hearth, any previous unlit campfire, `character_hearth` and the durable object-ID watermark in one existing `WithTx` call with a five-second context. It SHALL retain dirty flags and any previous raw chunk pin until saving returns.
+
+#### Scenario: Preserve ordinary persistence responsibilities
+- **WHEN** construction saves its final state
+- **THEN** object and chunk dirty flags SHALL remain set and character, inventory, material, stamina and corpse persistence SHALL remain independent
+- **AND** serialization, SQL, commit or association row-count failure SHALL stop the server without rollback of runtime state, SQL retry or a construction save queue
 
 #### Scenario: First construction commits
 - **WHEN** a character completes their first Hearth
@@ -567,7 +641,7 @@ After final-branch processing, transforms and runtime index replacement, constru
 
 ### Requirement: Database errors stop the entire server
 
-The database SHALL be assumed available. Any actual Hearth database read, write or commit error, including an unknown commit outcome, SHALL stop the entire server. The account-scoped REST character DELETE itself SHALL retain HTTP 500 on SQL failure; this exception SHALL NOT apply to subsequent Hearth cleanup. Hearth SHALL NOT retry SQL or add a recovery path for database errors. Invalid query results SHALL also stop the server. Expected absent-row results and unknown metadata awaiting synchronous preparation SHALL NOT be treated as database failures.
+Any Hearth database read, write or commit error, unknown commit outcome or invalid query result SHALL stop the entire server without retry or recovery. Expected absent rows and unknown metadata awaiting synchronous preparation SHALL NOT count as failures. Only the preceding account-scoped REST DELETE SHALL return HTTP 500 on SQL error. Subsequent Hearth cleanup SHALL retain the fatal policy.
 
 #### Scenario: A database operation fails
 - **WHEN** a Hearth database read, write or commit returns an actual error
@@ -581,7 +655,12 @@ The database SHALL be assumed available. Any actual Hearth database read, write 
 
 ### Requirement: Home metadata preserves known runtime state
 
-The owning surface shard SHALL serialize home reads and association mutations. `LoadIfUnknown` SHALL install copied metadata only while the character state is Unknown, preserving known NoHome, CurrentHome and terminal state. The index SHALL retain PendingTerminal and Terminal eligibility with a short mutex for cross-layer notification; it SHALL NOT hold that mutex across SQL, shard locks or ECS callbacks. Records SHALL remain for the process lifetime, accepting growth with encountered characters; no loading/version/dirty acknowledgment or retain/eviction protocol SHALL be required. Return and collision policy SHALL use eligible ownership, while the copied reverse snapshot used for activation SHALL also include PendingTerminal associations.
+The surface shard SHALL serialize home reads and association changes. `LoadIfUnknown` SHALL install copied data only for Unknown, preserving NoHome, CurrentHome and terminal states. The index SHALL retain records for the process lifetime without loading, version, dirty acknowledgment or eviction protocols.
+
+#### Scenario: Notify terminal ownership from another layer
+- **WHEN** the index records PendingTerminal or Terminal
+- **THEN** it SHALL hold only a short mutex, never across SQL, shard locks or ECS callbacks
+- **AND** return and collision SHALL use eligible ownership while the copied activation reverse snapshot SHALL also include PendingTerminal associations
 
 #### Scenario: A known character is loaded again
 - **WHEN** login or construction already has known metadata
@@ -598,7 +677,18 @@ The owning surface shard SHALL serialize home reads and association mutations. `
 
 ### Requirement: Hearth ownership is prepared before raw activation
 
-ChunkManager SHALL invoke one optional generic callback after its existing gate/state guards and before creating raw ECS entities. The surface runtime SHALL select current raw Hearth candidates, excluding deleted rows and object IDs already represented by live entities. It SHALL consult copied reverse snapshots first and use one existing GetCharacterHearthOwners query for unresolved keys, with a five-second context under the surface shard lock. Eligible offline owners SHALL also be hydrated through LoadIfUnknown; known runtime state SHALL win. Empty or fully known candidate sets SHALL need no SQL. Existing chunk generations, gates, dirty behavior and load workers SHALL remain unchanged. Any dead-observer AOI unregister path that can initiate activation SHALL hold its existing shard lock.
+After gate and state checks and before spawning raw entities, ChunkManager SHALL pass the current activation window to one optional generic preparer. The surface SHALL exclude deleted rows and already-live IDs and consult copied reverse snapshots. Unresolved Hearth keys SHALL use one `GetCharacterHearthOwners` batch under the surface lock with a five-second context. Empty and fully known sets SHALL need no SQL.
+
+#### Scenario: Limit preparation to this activation pass
+- **WHEN** a raw backlog exceeds available entity capacity or existing drop and hole budgets
+- **THEN** preparation SHALL cover only the reachable window and SHALL NOT scan the deferred tail
+- **AND** activation SHALL read the prepared rows again and skip deleted rows and IDs already represented by live entities
+
+#### Scenario: Hydrate eligible offline owners
+- **WHEN** ownership preparation returns saved owners
+- **THEN** `LoadIfUnknown` SHALL also hydrate eligible offline owners while preserving known runtime state
+- **AND** existing chunk generations, gates, dirty behavior and load workers SHALL remain unchanged
+- **AND** dead-observer AOI removal capable of activating chunks SHALL hold its existing shard lock
 
 #### Scenario: A chunk contains no unresolved Hearth
 - **WHEN** the current activation candidates contain no Hearth needing owner metadata
@@ -618,7 +708,12 @@ ChunkManager SHALL invoke one optional generic callback after its existing gate/
 
 ### Requirement: Orphan normalization commits before activation
 
-A true orphan Hearth SHALL be prepared as an ordinary unlit campfire using the same raw conversion helper as construction. The conversion SHALL preserve composite identity and position, apply the campfire definition and HP, clear old behavior data and set the current lastTick. All orphan copies for that activation SHALL be saved in one synchronous transaction with a five-second context using existing UpsertObject. Only after commit SHALL the runtime apply UpsertRawObject and create entities. SQL, commit or invalid-result failure SHALL stop the server without exposing partial normalization. No new SQL/schema, per-object query, worker, generation protocol or deferred-restore framework SHALL be introduced.
+The construction raw conversion helper SHALL turn true orphans into ordinary unlit campfire copies, preserving composite identity and position, applying campfire definition and HP, clearing old behavior data and setting current lastTick. All copies in this activation pass SHALL use one synchronous five-second transaction with existing `UpsertObject` before `UpsertRawObject` or entity creation.
+
+#### Scenario: Publish only committed normalization
+- **WHEN** preparing orphan objects
+- **THEN** SQL, commit or invalid-result failure SHALL stop the server without exposing partial normalization
+- **AND** normalization SHALL NOT require new SQL, schema, per-object queries, workers, generation protocols or deferred restoration
 
 #### Scenario: Several Hearths have no valid owner
 - **WHEN** a batch confirms several true orphan Hearth candidates
@@ -635,7 +730,18 @@ A true orphan Hearth SHALL be prepared as an ordinary unlit campfire using the s
 
 ### Requirement: Final-cycle preparation precedes costs
 
-The final construction cycle SHALL validate and prepare the runtime data needed for immediate completion before consuming its branch or stamina. Unknown ownership SHALL be resolved by direct `GetCharacterHearth`, and an unloaded previous-home chunk SHALL be awaited through direct `WaitPreloaded`, each with its own five-second context under the surface shard lock. Successful preparation SHALL hydrate the index and complete construction in the same call without an extra action cycle, retry result or Hearth preparation queue. The old chunk SHALL be retained using a blocking pin over its existing I/O gate and pin counter; the mutex SHALL be released before waiting for the loader. These chosen waits MAY delay the whole game loop because the shard manager waits for every layer before the next tick; serial latency is cumulative and movement/cancel commands remain queued until the call returns. Waiting or rejected preparation SHALL leave that cycle's materials, stamina, processed progress, and ownership unchanged. Expected chunk unavailability during shutdown SHALL refuse completion before costs; genuine database/I/O errors SHALL remain fatal. A successful payment SHALL NOT leave a completed site waiting for a database response.
+Before consuming the final branch or stamina, construction SHALL validate and prepare immediate completion. Under the surface lock it SHALL use direct `GetCharacterHearth` for unknown ownership and `WaitPreloaded` for an unloaded previous home, each with an independent five-second context. Success SHALL hydrate the index and finish in the same call without an extra cycle, retry result or preparation queue.
+
+#### Scenario: Wait for the old chunk
+- **WHEN** preparation needs the previous home
+- **THEN** a blocking pin SHALL retain the chunk through its existing I/O gate and pin counter, releasing the mutex before waiting for the loader
+- **AND** serial waits MAY delay every layer at the shard barrier while movement and cancellation commands remain queued
+
+#### Scenario: Preserve the final cycle during preparation
+- **WHEN** preparation waits or is rejected
+- **THEN** materials, stamina, processed progress and ownership SHALL remain unchanged
+- **AND** expected shutdown unavailability SHALL refuse completion before costs while genuine database or I/O errors SHALL remain fatal
+- **AND** successful payment SHALL NOT leave a completed site waiting for a database response
 
 #### Scenario: Unknown ownership is resolved during the final cycle
 - **WHEN** the final cycle reads unknown ownership successfully and the old-home source is ready or no home exists
@@ -653,7 +759,13 @@ The final construction cycle SHALL validate and prepare the runtime data needed 
 
 ### Requirement: Unknown-home lookup repairs only its observed invalid association
 
-When `LoadHome` receives `sql.ErrNoRows` from `GetCharacterHearth` for Unknown ownership, it SHALL read the existing `GetSavedCharacterHearth` before publishing NoHome. If a saved association exists, it SHALL validate its character and composite object key and synchronously invoke existing `DeleteInvalidCharacterHearth` through the Hearth persistence component. The exact observed association SHALL be removed only while it remains invalid. Zero or one affected row SHALL be accepted; malformed identity, another row count, read/write or commit failure SHALL be fatal. Each read and the repair transaction SHALL use an independent five-second context under the existing surface lock. No object/chunk loading, upsert, SQL retry, new SQL/schema or core hook SHALL be added.
+For Unknown ownership, `LoadHome` SHALL follow `sql.ErrNoRows` from `GetCharacterHearth` with `GetSavedCharacterHearth` before publishing NoHome. It SHALL validate any saved character and composite object key, then synchronously use the existing persistence component's `DeleteInvalidCharacterHearth` only for that exact association while still invalid.
+
+#### Scenario: Bound a conditional repair
+- **WHEN** the surface owner resolves an invalid saved link
+- **THEN** each read and the repair transaction SHALL have an independent five-second context under the surface lock
+- **AND** zero or one affected row SHALL be accepted while malformed identity, other row counts, read, write and commit failures SHALL be fatal
+- **AND** repair SHALL NOT add object or chunk loading, upsert, retry, SQL, schema or core hooks
 
 #### Scenario: Unknown owner has an invalid saved link
 - **WHEN** the filtered home lookup finds no valid home but the saved lookup finds an association
@@ -672,7 +784,7 @@ When `LoadHome` receives `sql.ErrNoRows` from `GetCharacterHearth` for Unknown o
 
 ### Requirement: Recovery accepts independent checkpoints
 
-After a process failure, recovery SHALL use saved character, object, and ownership data; recent progress or a Hearth operation interrupted before its synchronous commit MAY roll back. These snapshots need not form one atomic checkpoint. Invalid associations SHALL yield no active home. A saved Hearth without valid ownership SHALL become an unlit campfire before visibility. Recovery SHALL NOT infer an owner, upgrade a campfire, or replay an unsaved final cycle. Ordinary material and stamina durability SHALL remain unchanged.
+Crash recovery SHALL use independent character, object and ownership snapshots. Recent progress or a Hearth operation interrupted before commit MAY roll back. Invalid links SHALL grant no home, and a saved Hearth without valid ownership SHALL become an unlit campfire before visibility. Recovery SHALL NOT infer ownership, upgrade a campfire, replay an unsaved final cycle or change ordinary material or stamina durability.
 
 #### Scenario: Process fails before construction commit
 - **WHEN** the process fails after runtime completion but before its construction transaction commits
@@ -701,7 +813,11 @@ After a process failure, recovery SHALL use saved character, object, and ownersh
 
 ### Requirement: Synchronous cost and retained metadata are explicit
 
-The five-second contexts SHALL bound individual Hearth reads or transactions, not the complete owning call. Waiting for the existing persistence mutex precedes those contexts and serial waits accumulate, potentially blocking every world layer. Activation work SHALL remain limited to the current chunk's raw candidates and returned owners, with one unresolved-owner batch query and one orphan transaction; this SHALL NOT imply a fixed numerical Hearth candidate cap. Index memory SHALL grow with encountered characters retained for process lifetime, not only concurrent players. No new save queue, production metrics, per-player labels or world scan SHALL be introduced for cost reporting.
+Five seconds SHALL bound each Hearth read or transaction. Prior waits for the persistence mutex and serial operations MAY block every layer longer. Activation SHALL limit work to the current raw window and returned owners with at most one owner batch and one orphan transaction per pass, without a separate numeric Hearth cap. Memory SHALL grow with the characters encountered over the process lifetime.
+
+#### Scenario: Evaluate runtime cost
+- **WHEN** measuring synchronous delays and metadata retention
+- **THEN** cost reporting SHALL NOT introduce a save queue, production metrics, per-player labels or world scans
 
 #### Scenario: Several synchronous operations run in one owning call
 - **WHEN** preparation waits for a persistence gate and then reads, loads or saves

@@ -16,6 +16,7 @@ await build({
   stdin: {
     contents: `export { default as ActionsMenu } from './src/components/ui/ActionsMenu.vue';
 export { default as ActionIcon } from './src/components/ui/ActionIcon.vue';
+export { default as KnockoutWindow } from './src/components/ui/KnockoutWindow.vue';
 export { useActionCooldownStore } from './src/stores/actionCooldownStore.ts';
 export { timeSync } from './src/network/TimeSync.ts';
 export { default as Hotbar } from './src/components/ui/HotbarPlaceholder.vue';
@@ -102,6 +103,7 @@ function descendants(node, type) {
 }
 
 function nodeText(node) {
+  if (node.type === '#comment') return ''
   return node.text + node.children.map(nodeText).join('')
 }
 
@@ -116,7 +118,7 @@ function tooltipTexts() {
 
 let gameStore
 try {
-  const { ActionsMenu, ActionIcon, useActionCooldownStore, timeSync, Hotbar, useHotbarAssignments, useActionsPanel, useActionPresentation, gameConnection, sendActivateAction, requestGameAction, useGameStore, setWorldParams, proto, actionCursorCss, cancelActiveActionOnEscape, CursorManager, ActionHourGlass, gameFacade } = await import(pathToFileURL(outfile).href)
+  const { ActionsMenu, ActionIcon, KnockoutWindow, useActionCooldownStore, timeSync, Hotbar, useHotbarAssignments, useActionsPanel, useActionPresentation, gameConnection, sendActivateAction, requestGameAction, useGameStore, setWorldParams, proto, actionCursorCss, cancelActiveActionOnEscape, CursorManager, ActionHourGlass, gameFacade } = await import(pathToFileURL(outfile).href)
   setActivePinia(createPinia())
   gameStore = useGameStore()
 
@@ -372,7 +374,10 @@ try {
 
   // Cooldown-blocked activation conveys only cancellation during Hearth return.
   const hearthId = 'travel_to_hearth_fire'
-  const hearthActions = [...actions, { id: hearthId, label: 'Travel to Hearth Fire', targetKind: 'none' }]
+  const hearthIcon = '/assets/game/obj/hearth_fire/flame/frame_1.png'
+  const hearthActions = [...actions, { id: hearthId, label: 'Travel to Hearth Fire', menuIcon: hearthIcon, targetKind: 'none' }]
+  gameStore.setConnectionState('connected')
+  gameStore.setPlayerEnterWorld(1, 'Player', 7)
   gameStore.setGameActionList(hearthActions)
   const hearthPresentation = useActionPresentation()
   const packets = []
@@ -479,6 +484,73 @@ try {
     assert.equal(packets.length, 1)
     assert.equal(packets[0].activateAction.actionId, 'lift_down')
     assert.equal(packets[0].cancelAction, undefined, 'unblocked attempts retain server-side interruption')
+    packets.length = 0
+
+    const ko = hostNode('root')
+    const recovery = renderer.createApp(withSsrContext(() => h(KnockoutWindow)))
+    const originalDocument = globalThis.document
+    globalThis.document = { removeEventListener() {} }
+    gameStore.setPlayerStats({ isKnockedOut: true, isLying: true, koUntilMs: 1 })
+    gameStore.setGameActionState({ phase: 'idle', serverTimeMs: 10000 })
+    recovery.mount(ko)
+    try {
+      await nextTick()
+      assert.match(nodeText(ko), /Waiting for server confirmation/)
+      assert.equal(descendants(ko, 'button').length, 0, 'local KO expiry does not unlock either action')
+      gameStore.setPlayerStats({ isLying: true, canStandUp: false })
+      await nextTick()
+      assert.equal(descendants(ko, 'button').length, 2)
+      assert.ok(descendants(ko, 'button').every(button => button.props.disabled), 'stun blocks both actions')
+      gameStore.setPlayerStats({ isLying: true, canStandUp: true })
+      await nextTick()
+      const [stand, travel] = descendants(ko, 'button')
+      assert.equal(nodeText(stand), 'Stand Up')
+      assert.equal(nodeText(travel).trim(), 'Travel to Hearth Fire')
+      assert.equal(descendants(travel, 'img')[0].props.src, hearthIcon)
+      assert.equal(packets.length, 0, 'KO recovery never starts travel automatically')
+      travel.props.onClick()
+      assert.equal(packets.length, 1)
+      assert.equal(proto.ClientMessage.decode(proto.ClientMessage.encode(packets.pop()).finish()).activateAction.actionId, hearthId)
+      assert.equal(gameStore.playerStats.isLying, true)
+      assert.equal(overlays(ko).length, 0, 'activation does not invent a cooldown')
+      gameStore.setGameActionState({ actionId: hearthId, phase: 'executing', serverTimeMs: 11000 })
+      gameStore.setActionProgress(50, 17)
+      await nextTick()
+      assert.equal(descendants(ko, 'progress')[0].props.value, 17)
+      assert.equal(descendants(ko, 'progress')[0].props.max, 50)
+      assert.equal(stand.props.disabled, false)
+      travel.props.onClick()
+      assert.equal(packets.length, 0, 'a second click cannot restart progress')
+      gameStore.clearActionProgress()
+      gameStore.setGameActionState({ phase: 'idle', serverTimeMs: 12000 })
+      await nextTick()
+      assert.equal(descendants(ko, 'progress').length, 0)
+      assert.equal(gameStore.playerStats.isLying, true, 'cancellation keeps the recovery controls')
+      travel.props.onClick()
+      assert.equal(packets.pop().activateAction.actionId, hearthId)
+      gameStore.setPlayerStats({ isLying: false })
+      await nextTick()
+      assert.equal(descendants(ko, 'button').length, 0, 'standing after success retires recovery controls')
+      gameStore.setGameActionState({ phase: 'idle', serverTimeMs: 200000,
+        cooldowns: [{ actionId: hearthId, startedAtMs: 20000, expiresAtMs: 380000 }] })
+      gameStore.setPlayerStats({ isLying: true, canStandUp: true })
+      await nextTick()
+      const cooled = descendants(ko, 'button')[1]
+      assert.equal(cooled.props['aria-disabled'], true)
+      assert.match(cooled.props.title, /Cooldown 180 seconds/)
+      assert.equal(overlays(ko)[0].props.style.background, overlays(hearthHotbarRoot)[0].props.style.background)
+      assert.match(overlays(ko)[0].props.style.background, /0\.5turn/)
+      cooled.props.onClick()
+      assert.equal(packets.length, 0)
+      assert.equal(frames.size, 1, 'one shared cooldown clock')
+      gameStore.setPlayerStats({ isKnockedOut: true, isLying: true })
+      await nextTick()
+      assert.equal(descendants(ko, 'button').length, 0)
+    } finally {
+      recovery.unmount()
+      if (originalDocument === undefined) delete globalThis.document
+      else globalThis.document = originalDocument
+    }
   } finally {
     hearthMenuApp.unmount()
     hearthHotbarApp.unmount()

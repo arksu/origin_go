@@ -65,7 +65,7 @@ func (s *Shard) SendAttackResult(actor types.Handle, actorID types.EntityID, eve
 	defer s.ClientsMu.RUnlock()
 	send := func(id types.EntityID) {
 		client := s.Clients[id]
-		if client == nil || !client.InWorld.Load() || client.CharacterID != id || client.Layer != s.layer {
+		if client == nil || !client.InWorld.Load() || client.CharacterID != id || client.Layer() != s.layer {
 			return
 		}
 		epoch := client.StreamEpoch.Load()

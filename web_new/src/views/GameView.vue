@@ -44,7 +44,7 @@ import { DEFAULT_HOTKEYS, type HotkeyConfig } from '@/constants/hotkeys'
 import { MINIMAP_SIZE } from '@/constants/minimap'
 import { proto } from '@/network/proto/packets.js'
 import { useAuthStore } from '@/stores/authStore'
-import { type ActionId, type HotbarActionId } from '@/game/hud/actionCatalog'
+import { HEARTH_RETURN_ACTION, type ActionId, type HotbarActionId } from '@/game/hud/actionCatalog'
 import { cancelActiveActionOnEscape } from '@/game/hud/actionState'
 
 const router = useRouter()
@@ -943,7 +943,7 @@ useHotkeys(hotkeys)
         </div>
       </div>
 
-      <ActionHourGlass />
+      <ActionHourGlass v-if="!gameStore.playerStats.isLying || gameStore.gameActionState.actionId !== HEARTH_RETURN_ACTION" />
       <ContextMenu />
       <div v-if="showInventory" class="game-inventory">
         <InventoryWindow :inventory="playerInventory!" @close="handleInventoryClose" />

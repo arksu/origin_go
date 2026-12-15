@@ -2,6 +2,7 @@ import type { proto } from '@/network/proto/packets.js'
 
 export type ActionId = 'settings' | 'actions' | 'craft' | 'build' | 'stats' | 'inventory' | 'equip'
 export type HotbarActionId = ActionId | `game:${string}`
+export const HEARTH_RETURN_ACTION = 'travel_to_hearth_fire'
 
 export type HotbarAssignment = HotbarActionId | null
 export type HotbarState = [

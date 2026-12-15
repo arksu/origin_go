@@ -10,20 +10,16 @@ Eight approved skull-smoke frames and their asset descriptor are also present;
 the descriptor specifies 250 ms per frame and a 2000 ms one-shot animation.
 Reuse these assets instead of regenerating them.
 
-Previous feature persistence and lifecycle implementation was reverted.
-The foundation contracts in section 1 provide migration/schema, sqlc queries
-and a runtime metadata index with tests. Task 2.1 adds the ordinary build recipe.
-The construction stage now assigns its actual finisher in runtime and replaces
-their previous home, using synchronous ownership lookup, old-chunk preparation
-and construction saving.
-Its verification is tracked below. Task 3.5 delivers synchronous chunk hydration and
-orphan normalization; its completed verification is recorded below. Task 4.1 and the
-death portion of 4.3a add synchronous permanent-death cleanup. Task 4.2 connects
-REST deletion through the same cleanup. Tasks 4.4/4.5 add lazy repair, recovery/final-save checks and cost documentation.
-Section 5 adds ordinary return, strict opt-in interruption and layer-aware login fallback.
-Owner-death Hearth and permanent character-death FX now use the shared object-FX
-path; remaining presentation and replacement FX stay separate.
-This replaces the former durable-lifecycle plan:
+The two-branch recipe takes four seconds and 16 stamina for a solo builder at 10 Hz.
+The finisher receives the home. Only that character's previous Hearth is replaced.
+The surface runtime owns construction, hydration, normalization and terminal cleanup.
+The owner window, protected footprint, ordinary action, post-KO controls and
+layer-aware login fallback share existing gameplay and UI paths. A saved live
+conversion on replacement or owner death and a permanent character death each
+emit a positional effect. REST cleanup is silent.
+
+Section 7 contains the release evidence. Earlier verification notes describe
+the state at their respective checkpoints. The governing persistence rule is that
 construction changes runtime first, then returns success after its database commit.
 Other independent saves may lose recent progress on a crash. Runtime
 ownership, object state, action cancellation, and stale-handle safety remain
@@ -63,7 +59,7 @@ current checks are reported separately.
 
 ## 3. World Rules and Ownership Restoration
 
-- [ ] 3.1 Extend the prepared Hearth definition with feature behavior, fixed green appearance, and the approved exact 1x1 footprint. Reuse indestructibility/non-liftability; add a small registered removal policy checked before gameplay/admin deletion changes memory or SQL. Test damage, removal, and lift rejection while ordinary campfires remain unchanged, without a Hearth key check in shared deletion code.
+- [x] 3.1 Extend the prepared Hearth definition with feature behavior, fixed green appearance, and the approved exact 1x1 footprint. Reuse indestructibility/non-liftability; add a small registered removal policy checked before gameplay/admin deletion changes memory or SQL. Test damage, removal, and lift rejection while ordinary campfires remain unchanged, without a Hearth key check in shared deletion code.
 - [x] 3.2 Only the owner passes through the hearth. Other players and animals retain ordinary collision. One optional callback shared by movement and authoritative player spawn keeps policy in `hearth.Runtime`, without a behavior capability/dispatcher, global collision bypass or tick-time SQL. Verify owner passage/spawn, non-owner blocking, unrelated obstacles, unknown ownership and home replacement.
 - [x] 3.3 Configure Hearth `disallowedTiles: [1, 3, 50, 53, 56, 255]` and reuse standard build validation at placement admission over the result collider footprint. Test allowed tiles, every forbidden ID, neighboring footprint overlap, exact boundary contact and missing chunk data. Preserve ordinary build timing without a new final terrain recheck or layer field; existing Hearth completion remains surface-only.
 - [x] 3.4 Complete structural-footprint exclusion, including owner attempts, through existing spatial queries shared by manual put-down and construction placement.
@@ -81,12 +77,12 @@ coverage also verifies activation is a no-op when the catalog has no Hearth
 definition. `BenchmarkIgnoreObjectCollision`: 98.16 ns/op, 0 B/op, 0 allocs/op;
 this is a local microbenchmark, not a 30,000-CCU result. Strict OpenSpec validation
 and `git diff --check` passed. Independent code review returned Approve with no
-outstanding Critical or Important findings. Death cleanup is tracked below;
-REST cleanup is tracked below; release tasks remain unchecked.
+outstanding Critical or Important findings. Death, deletion and release
+verification are recorded in later sections.
 
 ## 4. Death, Deletion, and Ordinary Persistence
 
-- [x] 4.1 Register a narrow permanent-death notification that immediately marks PendingTerminal. At the end of the current Update or attachment call, detach that call's character IDs, release the source lock and synchronously complete cleanup under the surface lock before returning. Reuse live/raw conversion and chunk pins; test no-home, cross-layer and unloaded deaths, latest ownership, repeated notification and blocked-return ordering. Track login/transfer owning calls with the existing Game wait group and drain it after network shutdown, before stopping any shard. No next-tick queue, new ECS system, nested shard locks or corpse persistence changes. Gameplay/admin removal protection in 3.1 is explicitly deferred.
+- [x] 4.1 Register a narrow permanent-death notification that immediately marks PendingTerminal. At the end of the current Update or attachment call, detach that call's character IDs, release the source lock and synchronously complete cleanup under the surface lock before returning. Reuse live/raw conversion and chunk pins; test no-home, cross-layer and unloaded deaths, latest ownership, repeated notification and blocked-return ordering. Track login/transfer owning calls with the existing Game wait group and drain it after network shutdown, before stopping any shard. No next-tick queue, new ECS system, nested shard locks or corpse persistence changes. Task 3.1 covers gameplay and administrator removal protection.
 - [x] 4.2 Inject the required Game.DeleteCharacter callback into REST. Hold the existing surface lock across account-scoped DeleteCharacter :execrows and synchronous cleanup; refuse unavailable/stopping runtime before SQL. Preserve 204 no-ops without index changes and HTTP 500 on DELETE failure. Resolve only offline Unknown through the composite saved-association LEFT JOIN and reuse terminal conversion or exact association-only saving. Verify authorization, online/offline/no-home/invalid sources, cancellation, construction and shutdown ordering; preserve body/session policy without corpse or FX.
 - [x] 4.3 Save completed construction synchronously after final-branch processing, transforms and index replacement. Serialize final objects, then use one existing WithTx with a five-second context for the new Hearth, previous campfire if present, character_hearth and durable ID watermark. Return success after commit; retain object/chunk dirty flags and the raw-chunk pin until saving returns. Serialization/SQL/commit errors and an association affected-row count other than one are fatal; no version acknowledgment, runtime rollback, SQL retry or save queue.
 - [x] 4.3a Complete synchronous death/deletion persistence on the owning surface path.
@@ -255,15 +251,15 @@ Approve after resolving admission cleanup, durable layer persistence and cache
 retirement ordering findings; the final cache regression also passed independent
 PostgreSQL race review.
 No new SQL/schema/protocol, dependency, worker, queue or global lifecycle barrier
-was introduced. Section 6 presentation/KO-window/FX work remains unchecked.
+was introduced. Section 6 covers presentation, KO controls and FX.
 
 ## 6. Prepared Assets, UI, and Shared Skull Smoke
 
-- [ ] 6.1 Reuse the prepared green flame resource and skull-smoke assets with existing projection/anchor/alpha contracts; integrate the Hearth icon and always-green presentation. Verify label `Hearth Fire`, seven approved flame frames at 70% scale, no ownership/online indicator, no minimap marker, and unchanged campfire rendering.
-- [ ] 6.2 Add `Travel to Hearth Fire` beside `Stand Up` only after active KO ends, using the same action, progress, and shared cooldown UI. Verify knockout/action UI suites cover active KO, lying, cancellation, success, and cooldown.
-- [ ] 6.3 Add only `stream_epoch = 3` to existing `S2C_Fx`, preserving fields 1/2, and publish one position-based skull-smoke event at runtime character death or Hearth conversion to current observers. Regenerate server/client protobuf and test session/layer isolation, separate event positions, no historical replay, and legacy local-player `exp_gain` behavior.
+- [x] 6.1 Reuse the prepared green flame resource and skull-smoke assets with existing projection/anchor/alpha contracts; integrate the Hearth icon and always-green presentation. Verify label `Hearth Fire`, seven approved flame frames at 70% scale, no ownership/online indicator, no minimap marker, and unchanged campfire rendering.
+- [x] 6.2 Add `Travel to Hearth Fire` beside `Stand Up` only after active KO ends, using the same action, progress, and shared cooldown UI. Verify knockout/action UI suites cover active KO, lying, cancellation, success, and cooldown.
+- [x] 6.3 Add only `stream_epoch = 3` to existing `S2C_Fx`, preserving fields 1/2, and publish one position-based skull-smoke event at runtime character death or Hearth conversion to current observers. Regenerate server/client protobuf and test session/layer isolation, separate event positions, no historical replay, and legacy local-player `exp_gain` behavior.
 - [x] 6.4 Render a reusable detached one-shot effect from the eight preloaded frames at 250 ms per frame, with a 2000 ms local monotonic lifetime, bounded concurrent effects, and owner-container cleanup. Drop events before asset readiness instead of retaining callbacks for old events. Test source-view removal, suspended rendering, capacity limits, late loading after reset, and world/session destruction without an event-ID deduplication or server-clock freshness subsystem.
-- [ ] 6.5 Add visual/client asset regressions and gameplay-scale desktop/mobile screenshots for green fire, skull smoke, and post-KO controls; document delivered contracts and continuous-versus-transient smoke. Run relevant asset tests and, only if atlas/tools change, the three required pipeline checks; generate no replacement art and add no explanatory in-app copy.
+- [x] 6.5 Add visual/client asset regressions and gameplay-scale desktop/mobile screenshots for green fire, skull smoke, and post-KO controls; document delivered contracts and continuous-versus-transient smoke. Run relevant asset tests and, only if atlas/tools change, the three required pipeline checks; generate no replacement art and add no explanatory in-app copy.
 - [x] 6.6 Add the minimal Hearth owner window through ordinary RMB approach/link, reusable text snapshots, owner metadata and existing close/reset paths. Keep the owner-contact exception feature-owned and use one optional LinkSystem callback; break links before live conversion. No window registry, instance IDs, client close command or push updates.
 - [x] 6.7 Add `Last disconnect` after `Owner` using the existing `character.disconnect_at`, confirmed wall-time persistence on disconnect and batched graceful shutdown, cached character metadata and open-time relative English text. Preserve startup crash recovery, death offline writes, stale-session rejection, replacement and cross-layer reconnect; no migration, protocol/client change or SQL at window open.
 - [x] 6.8 Replace the window's disconnect age with `Last seen at` from received pings. Add nullable `character.last_ping_at`, server-measured `online_time` accounting with process-local fractional carry, bounded one-second batch checkpoints and disconnect/shutdown flushes. Preserve disconnect storage separately, exclude offline session gaps and dead/stale clients, and reuse current metadata queries and text protocol.
@@ -275,7 +271,7 @@ helper in player_death_visual.go uses unchanged SendObjectFx and supplies only
 the missing self-recipient via existing SendFx before first visibility. An indexed
 self-observer is not sent twice. Shared sending, client code, protocol, assets,
 persistence and observer-mode ordering are unchanged. No new state or subsystem
-is introduced. Task 6.3 remains unchecked only for replacement FX and its coverage.
+is introduced. Replacement FX coverage followed in the final verification.
 
 `GOCACHE=/tmp/origin-go-build make test` and targeted PlayerDeathFx/HearthDeathFx/
 PlayerDeathSystem tests passed. Real socket regressions verify one self-send
@@ -293,9 +289,9 @@ renderer preview, not a full-game network E2E run. The temporary files were
 removed. Strict OpenSpec validation and standard whitespace checks passed.
 
 Tasks 6.3 (partial), 6.4 and smoke-only 6.5 verification (2026-10-17):
-The approved implementation scope is only the converted Hearth at permanent owner
-death. Character-location, replacement and REST-deletion triggers are not added;
-6.3 remains unchecked for its remaining triggers and 6.5 for its other visuals.
+This checkpoint covered the converted Hearth at permanent owner death.
+Character-location and replacement triggers were verified separately.
+REST deletion remains silent.
 `CompleteTerminal` returns a saved live-conversion handle; the existing surface
 completion uses `SendObjectFx(handle, key)`, the visibility reverse index and
 `SendFx`. The only wire addition is `S2C_Fx.stream_epoch = 3`. No extra ECS system,
@@ -341,12 +337,106 @@ long-text wrapping/scrolling, a second form and local close/reopen without comma
 Strict OpenSpec validation passed using the installed Homebrew Node runtime.
 `git diff --check` with standard whitespace rules passed; the user's
 `indent-with-non-tab` setting flags the repository's existing space indentation.
-PostgreSQL integration tests were skipped because `ORIGIN_OBJECT_HEALTH_TEST_DSN`
-was unset; live database restart and full-game browser scenarios were not exercised.
+That earlier check skipped PostgreSQL integration because `ORIGIN_OBJECT_HEALTH_TEST_DSN`
+was unset. The final verification below includes PostgreSQL, restart and live browser tests.
 
 ## 7. Integration and Release
 
-- [ ] 7.1 Run make test and PostgreSQL Hearth integration coverage using the existing fixture. Verify regeneration, schema uniqueness, synchronous construction, activation and death transactions, REST cleanup, and restart repair; report an unavailable fixture rather than claiming skipped database tests passed.
-- [ ] 7.2 Run client type-check, lint, and relevant action/execution/knockout/movement/map-click/chunk/minimap/FX/asset suites; review lint's automatic diff and verify unrelated presentation/protocol regressions remain covered.
-- [ ] 7.3 Exercise no-home entry, first construction/replacement, underground carry return, post-KO return, owner death/deletion, and blocked-position login recovery end to end. Verify runtime invariants during synchronous I/O, full-server stop on actual Hearth database/invalid-result errors, HTTP 500 on the preceding REST DELETE failure, accepted loop delay and process-lifetime memory growth, and bounded collider/metadata/FX work without tick scans or N+1 SQL.
-- [ ] 7.4 Run strict OpenSpec validation and `git diff --check`, review generated/assets/protocol diffs, and deliver clean-database deployment notes. Verify no automatic entry, backfill, database clearing, new dependency, or unrelated balance/`life_death_factor` change, and explicitly distinguish accepted crash rollback from runtime corruption.
+- [x] 7.1 Run make test and PostgreSQL Hearth integration coverage using the existing fixture. Verify regeneration, schema uniqueness, synchronous construction, activation and death transactions, REST cleanup, and restart repair; report an unavailable fixture rather than claiming skipped database tests passed.
+- [x] 7.2 Run client type-check, lint, and relevant action/execution/knockout/movement/map-click/chunk/minimap/FX/asset suites; review lint's automatic diff and verify unrelated presentation/protocol regressions remain covered.
+- [x] 7.3 Exercise no-home entry, first construction/replacement, underground carry return, post-KO return, owner death/deletion, and blocked-position login recovery end to end. Verify runtime invariants during synchronous I/O, full-server stop on actual Hearth database/invalid-result errors, HTTP 500 on the preceding REST DELETE failure, accepted loop delay and process-lifetime memory growth, and bounded collider/metadata/FX work without tick scans or N+1 SQL.
+- [x] 7.4 Run strict OpenSpec validation and `git diff --check`, review generated/assets/protocol diffs, and deliver clean-database deployment notes. Verify no automatic entry, backfill, database clearing, new dependency, or unrelated balance/`life_death_factor` change, and explicitly distinguish accepted crash rollback from runtime corruption.
+
+### Final verification on 2026-12-15
+
+**Server and data**
+
+- The configured recipe consumes two branches, 20 ticks and eight stamina each.
+  At 10 Hz the solo total is four seconds and 16 stamina. The catalog and balance
+  were unchanged. Server tests derive the cycle count from the recipe.
+- `make test` ran with `ORIGIN_OBJECT_HEALTH_TEST_DSN` set to an isolated
+  PostgreSQL instance. The fixture creates a separate schema for each test.
+  Ownership constraints, synchronous construction, terminal deletion, restoration,
+  conditional repair, latest-home resolution and ordinary saves were exercised.
+  The focused race run passed 264 top-level tests, including 80 PostgreSQL tests,
+  with no skips. A real encoded legacy FX packet still decodes without an epoch.
+- The transfer worker retains source chunk pins, precise transform, saved
+  inventories and the exact entity capacity freed during capture. Tests cover
+  competing spawns, a full same-layer source, capacity just below and exactly
+  sufficient for both inventory trees, changed source obstacles, partial capture,
+  rejected target setup after indexing and source eviction pressure. Failed
+  target setup releases only the new inventory links. Entry precedes carry state
+  or the ordinary recovery warning on the wire. A failed return retains lying
+  posture and starts no cooldown.
+- Network shutdown now registers accepted WebSocket loops before invoking the
+  connection callback. Upgrades arriving after the shutdown snapshot are closed.
+  The paused-connection test and failed bootstrap tests passed 20 race-enabled
+  runs. Reconnect and timeout cases passed three repeated race-enabled runs.
+- A wider race check passed for game, Hearth, world, ECS, network, protocol
+  and REST with three pre-existing world tests excluded. An overlay of the
+  original revision reproduced the global `time.Local` race in
+  `TestSkullClaimPostgresDeadCharacterMetadata` and race-build allocation
+  variance in `TestObjectFactoryChunkDroppedRestoreAllocationParity` and
+  `TestActivationBacklogAllocationsDoNotScaleWithUnvisitedTail`. Both allocation
+  tests passed ten ordinary runs. All three run in the normal server suite.
+  Vet passed for the affected packages. Vet of the additional inventory tests
+  still reports existing protobuf lock copies in `build_take_test.go` and
+  `exact_move_test.go`, verified against the original revision.
+
+**Client and live gameplay**
+
+- Go and client protobuf and sqlc generation completed. The Go generator
+  produced comment spacing differences only, which were discarded. No tracked
+  generated code, wire definition, schema, dependency, art or atlas changes were
+  needed in this pass. Client type-check, lint, 31 test scripts and the production
+  build passed. Lint left the diff unchanged. Vite warned about the 917 kB
+  vendor chunk. The asset pipeline was excluded as requested.
+- Chrome used the real client and a local two-layer server. New characters had
+  no home. Travel without one was refused. First construction and replacement
+  produced one current link and an unlit old campfire. A visitor opened the
+  linked owner and last-ping snapshot. Desktop and mobile observers saw one
+  two-second effect on replacement, then zero active effects. The seven-frame
+  green fire remains lit without continuous smoke. The ordinary burning
+  campfire keeps its own smoke emitter.
+- A blocked saved position underground led to the exact surface home. Voluntary
+  return with a lifted log and inventory crossed layers in 50 ticks, advanced
+  the stream epoch and started a 360000 ms cooldown. The saved position
+  survived restart. After 60 seconds of server KO, touch cancellation at 16
+  of 50 ticks preserved lying without a cooldown. A subsequent return resulted
+  in standing at home. Stand Up was also exercised separately. Checks covered
+  1280×800 desktop, mobile landscape and rotation to 320 px portrait, with
+  both touch controls visible. Local captures are in `tmp/hearth-fire/`.
+- Permanent owner death emitted separate body and live Hearth events.
+  REST soft-delete failure returned 500 without changing the home. Retry
+  and duplicate deletion returned 204, converted once and emitted no smoke.
+  On disposable database copies a forced Hearth write error and a malformed
+  saved object ID each stopped the server with exit code 1. Restart denied
+  stale ownership, normalized an orphan before visibility and replayed no FX.
+
+**Cost and deployment**
+
+- A 900 ms injected surface SQL delay increased a concurrent underground
+  command's observed latency from 146 ms to 903 ms, then 224 ms after the
+  delay was removed. This illustrates the shared tick barrier. Five seconds
+  bounds each read or transaction, with gate waits and sequential calls additive.
+- Local Apple M3 Max microbenchmarks measured 80 ns per owner collision check,
+  42 ns per three index reads and 102 ns per lift placement check, each with
+  zero heap allocations. The non-expired raw backlog benchmark used 96 bytes
+  and six allocations per pass for both 100 and 10,000 rows. The preparer uses
+  the existing activation budgets and available capacity, with at most one
+  unresolved-owner query and one orphan transaction per pass.
+- A temporary post-GC heap comparison for 30,000 encountered IDs with ping
+  metadata retained about 3.4 MiB without homes and 5.5 MiB with named homes.
+  At 100,000 IDs it retained about 9.9 and 14.7 MiB respectively. Entries
+  live for the process lifetime. These measurements do not demonstrate
+  30,000 simultaneous connections.
+- Strict OpenSpec validation and `git diff --check` passed. The change has
+  no remaining tasks. Deployment is separate from these local checks.
+- Start with a clean database and world using the current schema, including
+  `20261012_character_hearth.sql` and `20261017_character_last_ping.sql`.
+  Deploy the matching server, catalogs and client together. There is no automatic
+  database clearing, backfill or entry-time home creation. Independent ordinary
+  checkpoints can lose recent progress on a crash. Duplicate live bodies, lost
+  inventory on failed relocation and stale ownership during normal operation
+  remain errors. Repeated failure of both ordinary carry persistence attempts
+  can leave the prior durable position. No change was made to `life_death_factor`.

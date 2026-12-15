@@ -205,7 +205,7 @@ func TestHearthRecoveryPostgresCommittedHomeKeepsIndependentCharacterAndMaterial
 	chunk := loadHearthRestorationPostgresChunk(t, q)
 	for range 2 {
 		require.NoError(t, restarted.LoadHome(1, f.result.DefID))
-		require.NoError(t, restarted.PrepareChunkActivation(chunk))
+		require.NoError(t, restarted.PrepareChunkActivation(chunk, chunk.GetRawObjects()))
 	}
 	home := restarted.Index.Snapshot(1)
 	require.True(t, home.CanReturn())
@@ -255,7 +255,7 @@ func TestHearthRecoveryPostgresLostCompletionKeepsIncompleteBuildSite(t *testing
 	restarted := hearth.NewRuntime(freshWorld, nil, q, f.factory, saver, f.registry, nil, nil)
 	chunk := loadHearthRestorationPostgresChunk(t, q)
 	require.NoError(t, restarted.LoadHome(1, f.result.DefID))
-	require.NoError(t, restarted.PrepareChunkActivation(chunk))
+	require.NoError(t, restarted.PrepareChunkActivation(chunk, chunk.GetRawObjects()))
 	raw := chunk.GetRawObjectByID(f.ctx.TargetID)
 	require.NotNil(t, raw)
 	require.EqualValues(t, constt.BuildObjectTypeID, raw.TypeID)

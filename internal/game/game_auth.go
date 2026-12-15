@@ -61,12 +61,6 @@ func (g *Game) handleAuth(c *network.Client, sequence uint32, auth *netproto.C2S
 	var character repository.Character
 	var err error
 	var waitCtx context.Context
-	var cancelWait context.CancelFunc
-	defer func() {
-		if cancelWait != nil {
-			cancelWait()
-		}
-	}()
 
 	// Use transaction with FOR UPDATE lock to prevent race conditions
 	for {
@@ -132,7 +126,9 @@ func (g *Game) handleAuth(c *network.Client, sequence uint32, auth *netproto.C2S
 		// Release the character row before waiting: transfer completion persists
 		// its final position through that same row. Retry auth with fresh data.
 		if waitCtx == nil {
+			var cancelWait context.CancelFunc
 			waitCtx, cancelWait = context.WithTimeout(g.ctx, g.cfg.Game.SpawnTimeout)
+			defer cancelWait() // One deadline covers all transfer waits and auth retries.
 		}
 		select {
 		case <-c.Done():
@@ -169,7 +165,7 @@ func (g *Game) handleAuth(c *network.Client, sequence uint32, auth *netproto.C2S
 
 	// Set character as online and update client association
 	c.CharacterID = types.EntityID(character.ID)
-	c.Layer = character.Layer
+	c.SetLayer(character.Layer)
 	// Client is not yet in world during spawn attempts
 	c.InWorld.Store(false)
 	if g.playerActivity != nil {
@@ -304,7 +300,6 @@ func (g *Game) spawnAndLogin(c *network.Client, character repository.Character) 
 			charEntities := ecs.GetResource[ecs.CharacterEntities](targetShard.world)
 			nextSaveAt := g.clock.GameNow().Add(g.cfg.Game.PlayerSaveInterval)
 			charEntities.Add(playerEntityID, handle, nextSaveAt)
-			c.Layer = actual.Layer
 			if ctx.Err() == nil && g.attachClientToWorldLocked(targetShard, c, playerEntityID, actual, handle) {
 				g.ensureObserverVisibilityImmediate(targetShard.world, handle)
 				attached = true
@@ -613,66 +608,70 @@ func (g *Game) buildPlayerSetupWithRuntimeFunc(
 			entitystats.MaxStaminaFromAttributes(normalizedAttributes),
 		)
 
-		// Load player inventories from database
-		dbInventories, err := g.db.Queries().GetInventoriesByOwner(ctx, character.ID)
-		if err != nil {
-			return fmt.Errorf("load player inventories from database: %w", err)
+		var inventories []inventory.InventoryDataV1
+		if runtime != nil && runtime.transfer != nil {
+			inventories = runtime.transfer.inventories
 		} else {
-			// Parse inventories from database format
-			inventoryDataList, parseWarnings := g.inventoryLoader.ParseInventoriesFromDB(dbInventories)
-			if len(parseWarnings) > 0 {
-				g.logger.Warn("Inventory parse warnings",
-					zap.Int64("character_id", character.ID),
-					zap.Strings("warnings", parseWarnings))
-			}
-
-			// Always take inventories from database and enrich with missing defaults by kind+key
-			inventoryDataList = g.enrichWithMissingDefaults(inventoryDataList)
-
-			// Load inventories into ECS
-			loadResult, err := g.inventoryLoader.LoadPlayerInventories(w, types.EntityID(character.ID), inventoryDataList)
+			inventories, err = g.readPlayerInventories(ctx, character.ID)
 			if err != nil {
-				return fmt.Errorf("load player inventories: %w", err)
-			} else {
-				if len(loadResult.Warnings) > 0 {
-					g.logger.Warn("Inventory load warnings",
-						zap.Int64("character_id", character.ID),
-						zap.Strings("warnings", loadResult.Warnings))
-				}
-
-				// Create InventoryOwner component with all inventory links (including nested)
-				inventoryLinks := make([]components.InventoryLink, 0, len(loadResult.ContainerHandles))
-				refIndex := ecs.GetResource[ecs.InventoryRefIndex](w)
-				for _, containerHandle := range loadResult.ContainerHandles {
-					if !w.Alive(containerHandle) {
-						continue
-					}
-					container, hasContainer := ecs.GetComponent[components.InventoryContainer](w, containerHandle)
-					if hasContainer {
-						inventoryLinks = append(inventoryLinks, components.InventoryLink{
-							Kind:    container.Kind,
-							Key:     container.Key,
-							OwnerID: container.OwnerID,
-							Handle:  containerHandle,
-						})
-						refIndex.Add(container.Kind, container.OwnerID, container.Key, containerHandle)
-					}
-				}
-				ecs.AddComponent(w, h, components.InventoryOwner{
-					Inventories: inventoryLinks,
-				})
-
-				g.logger.Debug("Player inventories loaded",
-					zap.Int64("character_id", character.ID),
-					zap.Int("containers", len(loadResult.ContainerHandles)),
-					zap.Bool("lost_and_found_used", loadResult.LostAndFoundUsed))
+				return err
 			}
+		}
+		// Load inventories into ECS
+		loadResult, err := g.inventoryLoader.LoadPlayerInventories(w, types.EntityID(character.ID), inventories)
+		if err != nil {
+			return fmt.Errorf("load player inventories: %w", err)
+		} else {
+			if len(loadResult.Warnings) > 0 {
+				g.logger.Warn("Inventory load warnings",
+					zap.Int64("character_id", character.ID),
+					zap.Strings("warnings", loadResult.Warnings))
+			}
+
+			// Create InventoryOwner component with all inventory links (including nested)
+			inventoryLinks := make([]components.InventoryLink, 0, len(loadResult.ContainerHandles))
+			refIndex := ecs.GetResource[ecs.InventoryRefIndex](w)
+			for _, containerHandle := range loadResult.ContainerHandles {
+				if !w.Alive(containerHandle) {
+					continue
+				}
+				container, hasContainer := ecs.GetComponent[components.InventoryContainer](w, containerHandle)
+				if hasContainer {
+					inventoryLinks = append(inventoryLinks, components.InventoryLink{
+						Kind:    container.Kind,
+						Key:     container.Key,
+						OwnerID: container.OwnerID,
+						Handle:  containerHandle,
+					})
+					refIndex.Add(container.Kind, container.OwnerID, container.Key, containerHandle)
+				}
+			}
+			ecs.AddComponent(w, h, components.InventoryOwner{
+				Inventories: inventoryLinks,
+			})
+
+			g.logger.Debug("Player inventories loaded",
+				zap.Int64("character_id", character.ID),
+				zap.Int("containers", len(loadResult.ContainerHandles)),
+				zap.Bool("lost_and_found_used", loadResult.LostAndFoundUsed))
 		}
 		if err := restorePlayerCombatState(w, h, types.EntityID(character.ID), state.CombatState); err != nil {
 			return fmt.Errorf("load character combat state: %w", err)
 		}
 		return nil
 	}
+}
+
+func (g *Game) readPlayerInventories(ctx context.Context, id int64) ([]inventory.InventoryDataV1, error) {
+	rows, err := g.db.Queries().GetInventoriesByOwner(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("load player inventories from database: %w", err)
+	}
+	inventories, warnings := g.inventoryLoader.ParseInventoriesFromDB(rows)
+	if len(warnings) > 0 {
+		g.logger.Warn("Inventory parse warnings", zap.Int64("character_id", id), zap.Strings("warnings", warnings))
+	}
+	return g.enrichWithMissingDefaults(inventories), nil
 }
 
 func buildInitialEntityStats(
@@ -845,7 +844,6 @@ func (g *Game) tryReattachPlayer(c *network.Client, shard *Shard, playerEntityID
 		posY = int(transform.Y)
 	}
 	character.Layer, character.X, character.Y = shard.layer, posX, posY
-	c.Layer = shard.layer
 
 	if !g.attachClientToWorldLocked(shard, c, playerEntityID, character, handle) {
 		return true
@@ -1042,14 +1040,18 @@ func (g *Game) attachClientToWorldLocked(shard *Shard, client *network.Client, p
 	if client == nil {
 		return false
 	}
+	identity, exists := shard.world.GetExternalID(handle)
+	if !shard.world.Alive(handle) || !exists || identity != playerEntityID {
+		return false
+	}
+	// Publish under the destination lock before checking Done. A disconnect
+	// either observes this shard and waits for the bind, or has already closed
+	// the socket and the caller schedules logout for the restored body.
+	client.SetLayer(shard.layer)
 	select {
 	case <-client.Done():
 		return false
 	default:
-	}
-	identity, exists := shard.world.GetExternalID(handle)
-	if !shard.world.Alive(handle) || !exists || identity != playerEntityID {
-		return false
 	}
 
 	ecs.WithComponent(shard.world, handle, func(health *components.EntityHealth) {

@@ -14,6 +14,8 @@ var ErrInvalidPlayerRuntimeState = errors.New("invalid player runtime state")
 type playerRuntimeState struct {
 	Health      components.EntityHealth
 	CombatState ecs.CombatState
+	// Populated only on the transfer spawn copy, never in offlineHealth.
+	transfer *transferRestore
 }
 
 func (s *Shard) capturePlayerRuntimeState(handle types.Handle) (playerRuntimeState, bool) {

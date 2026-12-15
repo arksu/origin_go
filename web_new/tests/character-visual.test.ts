@@ -243,7 +243,11 @@ test('Hearth Fire resolves reviewed 70-percent flame assets with their shared an
   const campfire = ResourceLoader.getResourceDef('campfire/burning')!
   assert.ok(resource, 'server resource hearth_fire must resolve without a preview override')
   assert.equal(resource.fx, undefined)
-  assert.equal(resource.light, undefined)
+  assert.equal(resource.light?.tint, 0x2b8a1e, 'green illumination is independent of owner activity')
+  assert.equal(resource.light?.radius, 80)
+  assert.equal(campfire.fx?.preset, 'smoke', 'only a burning campfire uses continuous smoke')
+  assert.equal(ResourceLoader.getResourceDef('campfire/unlit')?.fx, undefined)
+  assert.notEqual(resource.light?.tint, campfire.light?.tint)
   assert.equal(resource.actor3d, undefined)
   assert.deepEqual(resource.layers[0], campfire.layers[0], 'wood base remains shared with the campfire')
   assert.deepEqual(resource.layers[2], campfire.layers[2], 'ground shadow remains shared with the campfire')
@@ -252,6 +256,10 @@ test('Hearth Fire resolves reviewed 70-percent flame assets with their shared an
   assert.equal(flame.loop, true)
   assert.equal(flame.z, 1)
   assert.deepEqual(flame.frames!.map((frame) => frame.img), [1, 3, 2, 5, 4, 6, 7].map((frame) => `obj/hearth_fire/flame/frame_${frame}.png`))
+  const { actions } = JSON.parse(await readFile(resolve('../data/actions/hearth_return.json'), 'utf8'))
+  assert.equal(actions[0].id, 'travel_to_hearth_fire')
+  assert.equal(actions[0].presentation.label, 'Travel to Hearth Fire')
+  assert.equal(actions[0].presentation.menuIcon, `/assets/game/${flame.frames![0]!.img}`)
   const expectedHashes = [
 	'f5e458d2f4471a9577c813f99c466ecb26d8b6d071cca5e6d4bed937c3847ecb',
 	'616b86527ff27283136ea04872095a8ac9e89442759163f66c45e7bfec7c23ec',

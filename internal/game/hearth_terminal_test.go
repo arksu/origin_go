@@ -139,7 +139,8 @@ func TestHearthTerminalPostgresDeathOwningCallsWaitWithSourceUnlocked(t *testing
 			source, game := f.shards[1], f.games[1]
 			character := f.addCharacter(t, 10, 1)
 			client, _ := connectPlayerSpawnTestClient(t)
-			client.CharacterID, client.Layer = 10, 1
+			client.CharacterID = 10
+			client.SetLayer(1)
 			var handle types.Handle
 			if entry != "teleport" {
 				handle = spawnSoundLifecycleEntity(t, source, 10, 200, 200)
@@ -228,7 +229,8 @@ func TestHearthTerminalPostgresSimultaneousLayersAndManagerWait(t *testing.T) {
 		ecs.AddComponent(shard.world, player, components.EntityHealth{HHP: 20, SHP: 20})
 		ecs.GetResource[ecs.CharacterEntities](shard.world).Add(id, player, time.Time{})
 		client, _ := connectPlayerSpawnTestClient(t)
-		client.CharacterID, client.Layer = id, layer
+		client.CharacterID = id
+		client.SetLayer(layer)
 		require.True(t, game.attachClientToWorld(shard, client, id, repository.Character{ID: int64(id), Layer: layer}, player))
 		ecs.WithComponent(shard.world, player, func(health *components.EntityHealth) { health.HHP, health.SHP = 0, 0 })
 		shard.world.AddSystem(NewPlayerDeathSystem(shard, PlayerDeathSystemConfig{}))

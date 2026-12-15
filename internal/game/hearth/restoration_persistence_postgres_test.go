@@ -78,7 +78,7 @@ func TestHearthRestorationPostgresNormalizesBatchAndSurvivesRestart(t *testing.T
 		}
 		return saver.SaveOrphans(ctx, converted)
 	}), nil, nil, logger)
-	require.NoError(t, runtime.PrepareChunkActivation(chunk))
+	require.NoError(t, runtime.PrepareChunkActivation(chunk, chunk.GetRawObjects()))
 	require.Equal(t, 1, reads)
 	require.Equal(t, 1, saves)
 	owner, owned := runtime.Index.Owner(hearth.ObjectKey{Region: 1, ID: 101})
@@ -129,7 +129,7 @@ func TestHearthRestorationPostgresNormalizesBatchAndSurvivesRestart(t *testing.T
 		t.Fatal("restart must not repeat committed conversions")
 		return nil
 	}), nil, nil, logger)
-	require.NoError(t, restarted.PrepareChunkActivation(freshChunk))
+	require.NoError(t, restarted.PrepareChunkActivation(freshChunk, freshChunk.GetRawObjects()))
 	require.Equal(t, 1, restartReads)
 	require.Equal(t, runtime.Index.Snapshot(1), restarted.Index.Snapshot(1))
 	for _, id := range []types.EntityID{102, 103, 104} {

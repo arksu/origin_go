@@ -2,13 +2,25 @@
 
 ### Requirement: Activation and active state are server-owned
 
-For activation through the Actions menu or hotbar, the client SHALL request activation by action ID. Secondary map-click put-down SHALL use the separate carry shortcut rather than requiring a client activation request. The server SHALL validate that the action exists, its skills, equipment, and handler state condition hold, and one execution is affordable before starting it. A rejected activation SHALL produce a mini-alert, SHALL NOT start the requested action, and SHALL NOT refresh the action list. A target action activated through the Actions menu or hotbar SHALL enter a selecting phase with its action ID and optional cursor; a none action SHALL start one execution immediately. The client SHALL receive authoritative action ID, phase, and cursor updates and SHALL NOT infer armed state from the cursor ID.
+The client SHALL request menu and hotbar actions by ID and use the separate carry shortcut for secondary map-click put-down. The server SHALL check existence, skill, equipment, handler state and affordability of one execution. Only the server's action ID, phase and optional cursor SHALL define active state. A valid attempt at another gameplay action SHALL interrupt Hearth return before cooldown or eligibility checks.
 
-For an untimed action whose handler transitions synchronously, the server SHALL send the resulting stable phase without first sending a transient executing state. A timed action SHALL send executing when its cycle starts.
+#### Scenario: Publish a stable activation
+- **WHEN** an eligible action is activated
+- **THEN** a target action SHALL begin selecting and a none action SHALL execute once immediately
+- **AND** a timed cycle SHALL publish executing when it starts, while a synchronous untimed transition SHALL publish its stable phase without transient executing
+- **AND** the client SHALL NOT infer armed state from a cursor ID
 
-Activating the same action while selecting SHALL toggle it off. Except for active Hearth return as specified below, unless the requested action is still cooling down, activating a different action while selecting, approaching, executing, or waiting for cooldown SHALL cancel the old action without charging stamina, stop movement initiated for its target, and then attempt the new action. If the new action cannot start, the server SHALL report the reason and remain idle. Once a repeatable target action is armed, temporary lack of stamina SHALL NOT itself disarm it; target attempts SHALL still require enough stamina.
+#### Scenario: Toggle a selection or replace existing work
+- **WHEN** a player activates the selected action again
+- **THEN** the server SHALL toggle selection off
+- **WHEN** a different action is requested during selection, approach, execution or cooldown wait and its cooldown permits activation
+- **THEN** the server SHALL cancel previous work and action-owned movement without a stamina charge before attempting the replacement
+- **AND** a failed replacement SHALL leave the player idle
 
-While `Travel to Hearth Fire` progress is active, a valid attempt to activate another gameplay action SHALL cancel return before checking the requested action's cooldown, requirements, affordability, or handler eligibility. A subsequent rejection SHALL NOT restore the return progress, perform its transfer, or start its cooldown. Existing activation and rejection behavior for other active actions SHALL remain unchanged.
+#### Scenario: Report a rejection
+- **WHEN** the server rejects activation
+- **THEN** it SHALL issue a mini-alert without starting the requested action or refreshing the action list
+- **AND** interrupted Hearth return SHALL NOT resume, transfer or start cooldown
 
 #### Scenario: Arm lift
 - **WHEN** a player activates lift while eligible
@@ -47,9 +59,12 @@ While `Travel to Hearth Fire` progress is active, a valid attempt to activate an
 - **THEN** the requested activation SHALL be rejected without replacing the existing active action
 
 ### Requirement: Manual directional movement preserves selection and interrupts execution
-Fresh valid nonzero directional input SHALL preserve an armed gameplay action in target-selection phase without selecting a target. When an action is approaching or executing, fresh directional input accepted under movement restrictions SHALL cancel that attempt through its normal cancellation lifecycle before manual movement starts. Cancellation SHALL discard pending effects and unfinished cycles, stop action-owned approach, charge no action stamina for unfinished work, and prevent late callbacks from affecting the canceled or a newer attempt. This rule SHALL also end an active context/crafting cycle through its existing cancellation and link lifecycle. Movement stamina already spent SHALL not be refunded.
+Fresh valid nonzero directional input SHALL preserve selection without choosing a target. Accepted input SHALL interrupt approach or execution before movement via the normal cancellation lifecycle. Only active Hearth return SHALL be canceled before checking movement restrictions, even if movement is denied. Invalid, expired, stale or obsolete-session input, releases and unchanged refreshes SHALL NOT interrupt work.
 
-Directional refreshes and releases SHALL NOT repeatedly cancel actions. Invalid, expired, obsolete-session, or movement-rejected directional input SHALL NOT cancel an action, except that fresh valid nonzero current-session input SHALL cancel active Hearth return before gameplay movement restrictions are checked. This Hearth-only exception SHALL include restrictions that reject movement while the character remains lying after knockout, is stunned, or cannot afford movement; it SHALL NOT permit the rejected movement. Malformed, stale, expired, obsolete-session, release, and unchanged-refresh input SHALL still have no Hearth cancellation effect. Merely pushing against a wall SHALL not make a canceled action eligible to finish. Directional interruption rules for other actions SHALL remain unchanged.
+#### Scenario: Discard unfinished work
+- **WHEN** a fresh direction interrupts an attempt even against a wall
+- **THEN** the server SHALL stop the action-owned approach and discard unfinished cycles and effects without charging action stamina or refunding movement stamina
+- **AND** late callbacks SHALL NOT affect the interrupted attempt or any newer one
 
 #### Scenario: Reposition while selecting
 - **WHEN** the player holds an object- or tile-target action in selecting phase and presses WASD
@@ -85,11 +100,23 @@ Directional refreshes and releases SHALL NOT repeatedly cancel actions. Invalid,
 
 ### Requirement: Independent persisted action cooldowns
 
-Each menu-action definition MAY declare top-level `cooldown` as a non-negative integer in milliseconds; zero or omission disables cooldown. The server SHALL enforce a separate deadline for each character and action, starting only on successful completion at the same commit point where action costs such as stamina are charged. Selection, approach, execution progress, rejection, failure, and cancellation before completion SHALL NOT start cooldown. Cooldown SHALL block new activation, armed target attempts and direct server-routed attempts without replacing current state, except that an attempt to start another gameplay action SHALL first interrupt active Hearth return even when the requested action is cooling down.
+Menu actions MAY define a non-negative integer `cooldown` in milliseconds (zero or absent disables it). The server SHALL start a per-character, per-action deadline only at successful completion when costs commit. Cooldown SHALL block activation, armed target attempts and direct server attempts without replacing current state, except that a request for a different gameplay action SHALL first interrupt active Hearth return.
 
-For automatic execution repeat, every successfully completed cycle SHALL start its own cooldown when its costs are charged. The next cycle SHALL wait for that full cooldown to expire, retaining its target and generation. During `cooldown_wait`, execution animation/progress SHALL be hidden and no stamina SHALL be charged. Resume SHALL revalidate requirements, target and position; cancellation SHALL end the sequence without resumption and retain the completed cycle's cooldown.
+#### Scenario: No cost before success
+- **WHEN** an attempt selects, approaches, progresses, fails, is rejected or is canceled before completion
+- **THEN** that attempt SHALL NOT start cooldown
 
-Cooldown start and expiry times SHALL be included in ordinary character saves and restored across sessions and orderly restarts. Offline time SHALL count toward expiry. Reattachment SHALL preserve runtime deadlines, and transfer/rollback SHALL carry the current snapshot. Abrupt crashes retain the existing character-save durability guarantees.
+#### Scenario: Automatic repeat waits for a completed cycle
+- **WHEN** a cycle succeeds with a positive cooldown
+- **THEN** the next cycle SHALL retain target and generation in `cooldown_wait` for the full cooldown without execution animation, progress or stamina charge
+- **AND** resumption SHALL revalidate requirements, target and position
+- **AND** cancellation SHALL prevent resumption and preserve the completed cycle's deadline
+
+#### Scenario: Carry cooldowns across sessions
+- **WHEN** the server saves or restores a character
+- **THEN** ordinary saves SHALL include cooldown start and expiry and restore them across sessions and orderly restarts, counting offline time toward expiry
+- **AND** reattachment SHALL retain runtime deadlines and transfer or rollback SHALL carry the current snapshot
+- **AND** abrupt crashes SHALL retain ordinary character-save durability
 
 #### Scenario: Successful completion starts the action cooldown
 - **WHEN** a character successfully completes an action with a positive cooldown
@@ -102,9 +129,12 @@ Cooldown start and expiry times SHALL be included in ordinary character saves an
 
 ### Requirement: Universal action icon presentation
 
-All client action icon locations SHALL use `ActionIcon` and the shared action presentation interface. A single session clock and server-owned timestamps SHALL determine the clockwise dark overlay, clearing from 12 o'clock to reveal the icon. The Actions dropdown, duplicate hotbar assignments and icons mounted during cooldown SHALL show the same proportional progress. No per-icon countdown timer or click-derived cooldown SHALL exist. Cooldown SHALL block mouse, touch and keyboard activation while preserving dragging, tooltips, cancellation and hotbar clearing.
+All client action icons SHALL use `ActionIcon`, shared presentation and one session clock with server timestamps. Cooldown SHALL block mouse, touch and keyboard activation while preserving dragging, tooltips, cancellation and clearing slots. During Hearth return an attempted activation of another cooling-down action SHALL still convey cancellation intent. Other presentation and activation behavior SHALL remain unchanged.
 
-While Hearth return progresses, a user's attempt to activate a different gameplay action through any icon or hotbar shortcut SHALL convey return-cancellation intent even if the client blocks that action for cooldown. The cooling-down action SHALL remain blocked; dragging, hovering, focusing, or clearing a slot SHALL NOT count as an activation attempt. Presentation and activation behavior outside active Hearth return SHALL remain unchanged.
+#### Scenario: Reveal an icon during cooldown
+- **WHEN** an action is cooling down
+- **THEN** the dark overlay SHALL clear clockwise from 12 o'clock in proportion to elapsed time on the Actions dropdown, duplicate hotbar slots and icons mounted mid-cooldown
+- **AND** no icon SHALL use a per-icon timer or infer a cooldown from a click
 
 #### Scenario: Duplicate icons share cooldown progress
 - **WHEN** an action is cooling down and its icon appears in the Actions dropdown and multiple hotbar slots

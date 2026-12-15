@@ -7,6 +7,12 @@ import (
 	"origin/internal/types"
 )
 
+const skullSmokeFx = "skull_smoke"
+
+func (s *Shard) sendSkullSmoke(handle types.Handle) {
+	s.SendObjectFx(handle, skullSmokeFx)
+}
+
 // SendObjectFx runs under the owning shard lock. Only current observers receive
 // the event; neither future visibility nor the source view owns its playback.
 func (s *Shard) SendObjectFx(handle types.Handle, fxKey string) {

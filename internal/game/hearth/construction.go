@@ -38,15 +38,17 @@ type HomeReader interface {
 // Runtime belongs to the surface shard. Home reads, ownership changes and saves
 // run synchronously while the caller holds that shard's lock.
 type Runtime struct {
-	Index    *Index
-	w        *ecs.World
-	chunks   ConstructionChunks
-	reader   HomeReader
-	factory  *world.ObjectFactory
-	saver    ConstructionSaver
-	registry contracts.BehaviorRegistry
-	bus      *eventbus.EventBus
-	logger   *zap.Logger
+	Index *Index
+	// OnLiveReplacement runs once under the surface lock after the save commits.
+	OnLiveReplacement func(types.Handle)
+	w                 *ecs.World
+	chunks            ConstructionChunks
+	reader            HomeReader
+	factory           *world.ObjectFactory
+	saver             ConstructionSaver
+	registry          contracts.BehaviorRegistry
+	bus               *eventbus.EventBus
+	logger            *zap.Logger
 }
 
 func NewRuntime(w *ecs.World, chunks ConstructionChunks, reader HomeReader, factory *world.ObjectFactory, saver ConstructionSaver, registry contracts.BehaviorRegistry, bus *eventbus.EventBus, logger *zap.Logger) Runtime {
@@ -177,6 +179,9 @@ func (r *Runtime) CompleteConstruction(ctx *contracts.ConstructionContext, compl
 	if err := r.saveConstruction(ctx.PlayerID, ctx.TargetHandle, oldHandle, oldRaw); err != nil {
 		r.logger.Fatal("hearth construction save failed", zap.Error(err))
 		return contracts.BehaviorResult{}
+	}
+	if oldHandle != types.InvalidHandle && r.OnLiveReplacement != nil {
+		r.OnLiveReplacement(oldHandle)
 	}
 	return contracts.BehaviorResult{OK: true}
 }

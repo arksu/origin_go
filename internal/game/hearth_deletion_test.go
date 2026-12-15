@@ -127,7 +127,8 @@ func TestHearthDeletionPostgresOnlineBodyAndSessionSurvive(t *testing.T) {
 	ecs.AddComponent(surface.world, player, components.EntityHealth{HHP: 20, SHP: 20})
 	ecs.GetResource[ecs.CharacterEntities](surface.world).Add(10, player, time.Time{})
 	client, _ := connectPlayerSpawnTestClient(t)
-	client.CharacterID, client.Layer = 10, 0
+	client.CharacterID = 10
+	client.SetLayer(0)
 	client.InWorld.Store(true)
 	surface.Clients[10] = client
 	_, err := f.db.Pool().Exec(t.Context(), `UPDATE character SET is_online=true WHERE id=10`)

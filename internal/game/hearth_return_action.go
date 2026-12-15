@@ -107,7 +107,7 @@ func (*hearthReturnActionHandler) Cancel(*ecs.World, types.EntityID, types.Handl
 }
 
 func hearthReturnSessionOpen(client *network.Client, playerID types.EntityID, layer int) bool {
-	if client == nil || client.CharacterID != playerID || client.Layer != layer || !client.InWorld.Load() {
+	if client == nil || client.CharacterID != playerID || client.Layer() != layer || !client.InWorld.Load() {
 		return false
 	}
 	select {

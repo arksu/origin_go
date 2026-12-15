@@ -1,6 +1,8 @@
 package game
 
 import (
+	"origin/internal/ecs/components"
+	"origin/internal/game/inventory"
 	"origin/internal/network"
 	"origin/internal/persistence/repository"
 	"origin/internal/types"
@@ -45,6 +47,17 @@ type PlayerTransferSnapshot struct {
 	RuntimeState playerRuntimeState
 
 	ParticipantStates map[string]any
+	restore           *transferRestore
+}
+
+// transferRestore is owned by one in-flight transfer. Keep the source chunk
+// and the exact slots freed by the body, carry and both inventory trees.
+type transferRestore struct {
+	source      *Shard
+	chunk       types.ChunkCoord
+	transform   components.Transform
+	inventories []inventory.InventoryDataV1
+	slots       int
 }
 
 type PlayerTransferParticipant interface {

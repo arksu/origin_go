@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -98,7 +99,7 @@ func (s *Shard) completeHearthDeath(character types.EntityID) error {
 	defer s.mu.Unlock()
 	handle, err := ecs.GetResource[hearth.Runtime](s.world).CompleteTerminal(character)
 	if err == nil && handle != types.InvalidHandle {
-		s.SendObjectFx(handle, "skull_smoke")
+		s.sendSkullSmoke(handle)
 	}
 	return err
 }
@@ -146,16 +147,20 @@ func (sm *ShardManager) Update(ts ecs.TimeState) ShardUpdateResult {
 	}
 }
 
-func (sm *ShardManager) Stop() {
+func (sm *ShardManager) Stop() error {
 	sm.workerPool.Stop()
 
+	var failures []error
 	for _, s := range sm.shards {
-		s.Stop()
+		if err := s.Stop(); err != nil {
+			failures = append(failures, err)
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*1e9)
 	defer cancel()
 	_ = sm.eventBus.Shutdown(ctx)
+	return errors.Join(failures...)
 }
 
 func (sm *ShardManager) EventBus() *eventbus.EventBus {

@@ -129,7 +129,8 @@ func prepareHearthReconnect(t *testing.T, sourceLayer int) (*hearthReturnTransfe
 	server := newHearthReconnectTestServer(t, f.game)
 	old := f.client
 	f.client, f.connection = server.connect(t)
-	f.client.CharacterID, f.client.Layer = 10, sourceLayer
+	f.client.CharacterID = 10
+	f.client.SetLayer(sourceLayer)
 	require.True(t, f.game.attachClientToWorld(f.source, f.client, 10, f.character, f.player))
 	old.Close()
 	_, err := f.db.Pool().Exec(t.Context(), `UPDATE character SET auth_token='hearth-reconnect', is_online=true WHERE id=10`)
@@ -238,7 +239,7 @@ func TestHearthReturnPostgresReconnectDuringCapturedTransfer(t *testing.T) {
 				require.Equal(t, "owner after transfer", entry.Name)
 				require.EqualValues(t, 10, entry.EntityId)
 				require.True(t, next.InWorld.Load())
-				require.Equal(t, actual.layer, next.Layer)
+				require.Equal(t, actual.layer, next.Layer())
 				require.Equal(t, next.StreamEpoch.Load(), entry.StreamEpoch)
 				shard := f.shards[actual.layer]
 				shard.WithWorldRead(func(w *ecs.World) {

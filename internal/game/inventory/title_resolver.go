@@ -21,23 +21,19 @@ func MustResolveGridInventoryTitle(w *ecs.World, ownerID types.EntityID) string 
 		panic("resolve grid inventory title: ownerID is 0")
 	}
 
-	// Nested container owner is item_id. Resolve item def name first.
-	if nestedTypeID, found := findItemTypeIDByItemID(w, ownerID); found {
+	// Root grids have a live owner. Only an unresolved item-owned grid
+	// needs to search for its enclosing bag.
+	handle := w.GetHandleByEntityID(ownerID)
+	if handle == types.InvalidHandle || !w.Alive(handle) {
+		nestedTypeID, found := findItemTypeIDByItemID(w, ownerID)
+		if !found {
+			panic(fmt.Sprintf("resolve grid inventory title: owner entity not found ownerID=%d", ownerID))
+		}
 		itemDef, ok := itemdefs.Global().GetByID(int(nestedTypeID))
 		if !ok || itemDef == nil {
 			panic(fmt.Sprintf("resolve grid inventory title: item def not found for typeId=%d ownerID=%d", nestedTypeID, ownerID))
 		}
-		name := strings.TrimSpace(itemDef.Name)
-		if name == "" {
-			panic(fmt.Sprintf("resolve grid inventory title: empty item def name for typeId=%d ownerID=%d", nestedTypeID, ownerID))
-		}
-		return name
-	}
-
-	// Root container owner is entity_id. Resolve object def name via entity type.
-	handle := w.GetHandleByEntityID(ownerID)
-	if handle == types.InvalidHandle || !w.Alive(handle) {
-		panic(fmt.Sprintf("resolve grid inventory title: owner entity not found ownerID=%d", ownerID))
+		return mustBagTitle(itemDef, ownerID)
 	}
 
 	entityInfo, ok := ecs.GetComponent[components.EntityInfo](w, handle)
@@ -51,6 +47,14 @@ func MustResolveGridInventoryTitle(w *ecs.World, ownerID types.EntityID) string 
 	name := strings.TrimSpace(objectDef.Name)
 	if name == "" {
 		panic(fmt.Sprintf("resolve grid inventory title: empty object def name typeId=%d ownerID=%d", entityInfo.TypeID, ownerID))
+	}
+	return name
+}
+
+func mustBagTitle(item *itemdefs.ItemDef, ownerID types.EntityID) string {
+	name := strings.TrimSpace(item.Name)
+	if name == "" {
+		panic(fmt.Sprintf("resolve grid inventory title: empty item def name for typeId=%d ownerID=%d", item.DefID, ownerID))
 	}
 	return name
 }

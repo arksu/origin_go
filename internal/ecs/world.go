@@ -33,6 +33,7 @@ type World struct {
 	entityIDMu       sync.RWMutex                    // Protects entityIDToHandle map for concurrent access
 	archetypes       *ArchetypeGraph
 	handles          *HandleAllocator
+	reservedHandles  int
 
 	// System scheduling
 	systems       []System
@@ -217,15 +218,10 @@ func (s BaseSystem) UpdateEveryNTicks() uint64 { return s.updateEveryNTicks }
 // The setupFunc callback is called to add all other components
 // Single-threaded - no lock needed
 func (w *World) Spawn(externalID types.EntityID, setupFunc func(*World, types.Handle)) types.Handle {
-	h := w.handles.Alloc()
+	h := w.SpawnWithoutExternalID()
 	if h == types.InvalidHandle {
 		return types.InvalidHandle
 	}
-
-	w.entities[h] = 0 // Empty component mask
-	arch := w.archetypes.GetOrCreate(0)
-	index := arch.AddEntity(h)
-	w.locations[h] = EntityLocation{archetype: arch, index: index}
 
 	// Maintain reverse lookup map
 	w.entityIDMu.Lock()
@@ -247,6 +243,9 @@ func (w *World) Spawn(externalID types.EntityID, setupFunc func(*World, types.Ha
 // Useful for temporary/runtime-only entities
 // Single-threaded - no lock needed
 func (w *World) SpawnWithoutExternalID() types.Handle {
+	if w.reservedHandles != 0 && w.EntityCount() >= w.EntityCapacity() {
+		return types.InvalidHandle
+	}
 	h := w.handles.Alloc()
 	if h == types.InvalidHandle {
 		return types.InvalidHandle
@@ -332,9 +331,26 @@ func (w *World) EntityCount() int {
 	return len(w.entities)
 }
 
-// EntityCapacity includes gameplay entities and runtime-only inventory containers.
+// EntityCapacity is the current limit for gameplay entities and inventory
+// containers, excluding slots held for in-flight rollback.
 func (w *World) EntityCapacity() int {
-	return int(w.handles.maxHandles)
+	return int(w.handles.maxHandles) - w.reservedHandles
+}
+
+// ReserveEntityCapacity holds slots freed by a detach without creating dummy
+// entities. Both operations run under the owning shard lock.
+func (w *World) ReserveEntityCapacity(n int) {
+	if n < 0 || n > w.EntityCapacity()-w.EntityCount() {
+		panic("invalid entity capacity reservation")
+	}
+	w.reservedHandles += n
+}
+
+func (w *World) ReleaseEntityCapacity(n int) {
+	if n < 0 || n > w.reservedHandles {
+		panic("invalid entity capacity release")
+	}
+	w.reservedHandles -= n
 }
 
 // GetMask returns the component mask for an entity

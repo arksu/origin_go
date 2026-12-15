@@ -495,7 +495,11 @@ func (e *InventoryExecutor) convertContainerToState(w *ecs.World, info *Containe
 		HandMouseOffsetY: info.Container.HandMouseOffsetY,
 	}
 	if info.Container.Kind == constt.InventoryGrid {
-		state.Title = MustResolveGridInventoryTitle(w, info.Container.OwnerID)
+		if info.parentItem != nil {
+			state.Title = mustBagTitle(info.parentItem, info.Container.OwnerID)
+		} else {
+			state.Title = MustResolveGridInventoryTitle(w, info.Container.OwnerID)
+		}
 	}
 
 	refIndex := ecs.GetResource[ecs.InventoryRefIndex](w)

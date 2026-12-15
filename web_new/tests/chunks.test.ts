@@ -332,10 +332,12 @@ test('every world entry clears the minimap before same-coordinate surface and mi
   const frames = t.mock.method(minimap, 'render')
   setWorldParams(12, 4)
   registerMessageHandlers()
+  const store = useGameStore()
   const dispatch = (packet: proto.IServerMessage) => messageDispatcher.dispatch(proto.ServerMessage.create(packet))
 
   for (const [index, layer] of ['surface', 'mine entrance', 'deeper mine', 'surface return'].entries()) {
     const streamEpoch = index + 1
+    store.updatePlayerPosition({ x: 400, y: 500, heading: 0 })
     dispatch({ playerEnterWorld: { entityId: 42, streamEpoch} })
     assert.equal(clears.mock.callCount(), streamEpoch, `${layer}: entry clears synchronously without a leave packet`)
     assert.equal(manager.getMinimapChunk(0, 0), undefined, `${layer}: matching coordinates cannot reuse the previous layer`)
@@ -346,6 +348,8 @@ test('every world entry clears the minimap before same-coordinate surface and mi
     dispatch({ chunkLoad: { streamEpoch, eventSeq: 1, chunk: { coord: { x: 0, y: 0 }, tiles: new Uint8Array(16).fill(index === 0 ? 35 : 14), version: 0 } } })
     assert.equal(manager.getMinimapChunk(0, 0)!.tiles[0], index === 0 ? 35 : 14)
     dispatch({ objectSpawn: { streamEpoch, entityId: 42, position: { position: { x: 24, y: 36, heading: Math.PI } } } })
+    dispatch({ objectSpawn: { streamEpoch: streamEpoch - 1, entityId: 42, position: { position: { x: 400, y: 500 } } } })
+    assert.deepEqual(store.playerPosition, { x: 24, y: 36, heading: Math.PI }, `${layer}: listener position before the first movement`)
     assert.deepEqual(gameFacade.getMinimapPlayerPose(), { x: 24, y: 36, heading: Math.PI })
     frameLoop.update()
     assert.deepEqual(frames.mock.calls.at(-1)!.arguments[0].player, { x: 24, y: 36, heading: Math.PI })

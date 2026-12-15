@@ -36,6 +36,10 @@ import (
 )
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	// Parse command line flags
 	var enableStats bool
 	var enableVisionStats bool
@@ -191,5 +195,9 @@ func main() {
 	<-sigCh
 	logger.Info("Shutdown signal received")
 
-	g.Stop()
+	if err := g.Stop(); err != nil {
+		logger.Error("Game shutdown left unresolved persistence", zap.Error(err))
+		return 1
+	}
+	return 0
 }

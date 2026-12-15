@@ -100,7 +100,8 @@ func attachSoundLifecycleClient(t *testing.T, game *Game, shard *Shard, client *
 	t.Helper()
 	entityID, exists := shard.world.GetExternalID(handle)
 	require.True(t, exists)
-	client.CharacterID, client.Layer = entityID, shard.layer
+	client.CharacterID = entityID
+	client.SetLayer(shard.layer)
 	game.attachClientToWorld(shard, client, entityID, repository.Character{ID: int64(entityID), Layer: shard.layer}, handle)
 	listener := shard.soundEvents.listeners.members[handle]
 	require.NotNil(t, listener)

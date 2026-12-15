@@ -12,6 +12,7 @@ import (
 	gameworld "origin/internal/game/world"
 	"origin/internal/persistence/repository"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
@@ -59,7 +60,7 @@ func TestShardStopDrainsSpotSavesBeforeStoppingWorkers(t *testing.T) {
 	s := &Shard{world: ecs.NewWorldWithCapacity(16, nil, 0), logger: zap.NewNop()}
 	s.chunkManager = gameworld.NewChunkManager(cfg, nil, s.world, s, 0, 1, gameworld.NewObjectFactory(nil), nil, nil, s.logger)
 	var stopOnce sync.Once
-	stop := func() { stopOnce.Do(s.Stop) }
+	stop := func() { stopOnce.Do(func() { assert.NoError(t, s.Stop()) }) }
 	t.Cleanup(func() { unblock(); stop() })
 	var err error
 	s.spotManager, err = gameworld.NewSpotManager(t.Context(), cfg, store, s.chunkManager.SubmitPersistenceJob, s.logger)

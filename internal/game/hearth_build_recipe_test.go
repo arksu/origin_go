@@ -83,6 +83,71 @@ func TestHearthBuildRecipeVisibleToNewCharacter(t *testing.T) {
 	require.Equal(t, branch.ResolveResource(false), entry.Inputs[0].Resource)
 }
 
+type recordingObjectDeleter struct{ deleted []types.EntityID }
+
+func (d *recordingObjectDeleter) DeleteObject(_ int, id types.EntityID) error {
+	d.deleted = append(d.deleted, id)
+	return nil
+}
+
+func TestHearthProtectionAndOrdinaryCampfireRemoval(t *testing.T) {
+	_, def := loadHearthBuildRecipeForTest(t)
+	require.Equal(t, "Hearth Fire", def.Name)
+	require.Equal(t, "hearth_fire", def.Resource)
+	require.Equal(t, []string{"hearth"}, def.BehaviorOrder)
+	require.Nil(t, def.Station)
+	require.EqualValues(t, constt.CoordPerTile, def.Components.Collider.W)
+	require.EqualValues(t, constt.CoordPerTile, def.Components.Collider.H)
+	f := newObjectDamageFixture(t, nil)
+	registry := behaviors.MustDefaultRegistry()
+	factory := gameworld.NewObjectFactory(nil)
+	chunk := core.NewChunk(types.ChunkCoord{}, 1, 0, constt.ChunkSize)
+	admin := NewChatAdminCommandHandler(nil, nil, nil, nil, nil, &destroyTestChunkProvider{chunk}, nil, registry, nil, zap.NewNop())
+	deleter := &recordingObjectDeleter{}
+	admin.SetObjectDeleter(deleter)
+	spawn := func(id int64, def *objectdefs.ObjectDef) types.Handle {
+		h, err := factory.Build(f.w, &repository.Object{ID: id, TypeID: def.DefID, Region: 1, X: 30, Y: 30, Quality: 10}, nil)
+		require.NoError(t, err)
+		chunk.Spatial().AddStatic(h, 30, 30)
+		return h
+	}
+	h := spawn(200, def)
+	index := hearth.NewIndex()
+	home := hearth.Home{Object: hearth.ObjectKey{Region: 1, ID: 200}, X: 30, Y: 30}
+	require.NoError(t, index.LoadIfUnknown(2, &home))
+	ecs.InitResource(f.w, hearth.Runtime{Index: index})
+	require.False(t, (&LiftService{}).isLiftableTarget(f.w, h))
+	_, err := f.service.Apply(h, 1000)
+	require.ErrorIs(t, err, ErrObjectDamageTargetIndestructible)
+	require.ErrorIs(t, f.destruction.PrepareTarget(h), ErrObjectRemovalProtected)
+	_, err = f.destruction.reserve(h)
+	require.ErrorIs(t, err, ErrObjectRemovalProtected)
+	require.Zero(t, f.destruction.PendingCount())
+	for _, player := range []types.EntityID{2, 3} {
+		admin.HandleCommand(f.w, player, types.InvalidHandle, "/destroy")
+		admin.ExecutePendingDestroy(f.w, player, 200)
+		require.False(t, ecs.GetResource[ecs.PendingAdminDestroy](f.w).Get(player))
+		require.Empty(t, deleter.deleted)
+		require.Empty(t, chunk.GetDeletedObjectIDs())
+		require.Equal(t, h, f.w.GetHandleByEntityID(200))
+		require.False(t, ecs.ObjectDestructionPending(f.w, h))
+		require.Equal(t, home, index.Snapshot(2).Home)
+		state, _ := ecs.GetComponent[components.ObjectInternalState](f.w, h)
+		require.EqualValues(t, def.HP, state.HP)
+	}
+	campfire, ok := objectdefs.Global().GetByKey("campfire")
+	require.True(t, ok)
+	ordinary := spawn(201, campfire)
+	require.NoError(t, f.service.PrepareTarget(ordinary))
+	result, err := f.service.Apply(ordinary, 1)
+	require.NoError(t, err)
+	require.Less(t, result.AfterHP, result.BeforeHP)
+	admin.HandleCommand(f.w, 2, types.InvalidHandle, "/destroy")
+	admin.ExecutePendingDestroy(f.w, 2, 201)
+	require.Equal(t, []types.EntityID{201}, deleter.deleted)
+	require.False(t, f.w.Alive(ordinary))
+}
+
 type hearthBuildRecipeFixture struct {
 	world          *ecs.World
 	build          *builddefs.BuildDef

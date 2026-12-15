@@ -12,6 +12,7 @@ import (
 
 	"origin/internal/config"
 	constt "origin/internal/const"
+	"origin/internal/core"
 	"origin/internal/ecs"
 	"origin/internal/ecs/components"
 	"origin/internal/eventbus"
@@ -40,6 +41,7 @@ func newPlayerSpawnTestShard(t *testing.T, capacity uint32) (*Shard, <-chan even
 	}}
 	bus := eventbus.New(&eventbus.Config{MinWorkers: 1, MaxWorkers: 1})
 	w := ecs.NewWorldWithCapacity(capacity, bus, 0)
+	core.AttachColliderSpatial(w)
 	shard := &Shard{world: w, cfg: cfg, eventBus: bus, logger: zap.NewNop(), Clients: make(map[types.EntityID]*network.Client)}
 	shard.chunkManager = gameworld.NewChunkManager(cfg, nil, w, shard, 0, 1, gameworld.NewObjectFactory(nil), nil, bus, shard.logger)
 	t.Cleanup(func() {

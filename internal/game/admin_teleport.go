@@ -103,7 +103,6 @@ func (g *Game) spawnTeleportedPlayerAtDestination(
 			charEntities := ecs.GetResource[ecs.CharacterEntities](shard.world)
 			nextSaveAt := g.clock.GameNow().Add(g.cfg.Game.PlayerSaveInterval)
 			charEntities.Add(playerEntityID, handle, nextSaveAt)
-			client.Layer = actual.Layer
 			if finalize != nil {
 				finalize(handle, actual)
 				return

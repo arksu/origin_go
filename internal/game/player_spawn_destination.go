@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"origin/internal/characterattrs"
+	"origin/internal/ecs"
 	"origin/internal/persistence/repository"
 	"origin/internal/types"
 )
@@ -75,9 +76,30 @@ func (g *Game) spawnPlayerAtResolvedDestination(
 			}
 		}
 		defer shard.unlockAndCompletePermanentDeaths()
+		var restore *transferRestore
+		if runtime != nil {
+			restore = runtime.transfer
+		}
+		if restore != nil {
+			if restore.source == shard {
+				// This spawn may consume its own rollback slots, never another
+				// transfer's. Reclaim them before releasing the lock on failure.
+				shard.world.ReleaseEntityCapacity(restore.slots)
+			} else if shard.world.EntityCapacity()-shard.world.EntityCount() < restore.slots {
+				shard.UnregisterEntityAOI(playerID)
+				return types.InvalidHandle, character, shard.playerSpawnCapacityError(ecs.ErrEntityCapacityExhausted)
+			}
+		}
 		character.Layer, character.X, character.Y = shard.layer, destination.X, destination.Y
 		setup := g.buildPlayerSetupWithRuntimeFunc(ctx, character, spawnPos{X: destination.X, Y: destination.Y}, normalizedAttributes, profileExperience, profileSkills, profileDiscovery, runtime)
 		handle, err := shard.trySpawnPlayerWithPolicyLocked(destination.X, destination.Y, character, setup, policy)
+		if restore != nil && restore.source == shard {
+			if handle == types.InvalidHandle {
+				shard.world.ReserveEntityCapacity(restore.slots)
+			} else {
+				restore.slots = 0
+			}
+		}
 		if handle == types.InvalidHandle {
 			shard.UnregisterEntityAOI(playerID)
 		} else if finalize != nil {

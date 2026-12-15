@@ -59,7 +59,7 @@ func newBatchFixture(t *testing.T) *batchFixture {
 	}, Network: config.NetworkConfig{ReadTimeout: time.Minute, WriteTimeout: time.Second}}
 	logger := zap.NewNop()
 	manager := game.NewShardManager(cfg, nil, nil, gameworld.NewObjectFactory(nil), nil, false, logger)
-	t.Cleanup(manager.Stop)
+	t.Cleanup(func() { require.NoError(t, manager.Stop()) })
 	server := network.NewServer(&cfg.Network, &cfg.Game, logger)
 	f := &batchFixture{manager: manager, shard: manager.GetShard(0), bus: manager.EventBus(), server: server, connected: make(chan *network.Client, 8)}
 	f.dispatcher = NewNetworkVisibilityDispatcher(manager, logger)

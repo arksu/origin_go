@@ -77,7 +77,7 @@ func createTestRegistry() *itemdefs.Registry {
 	return itemdefs.NewRegistry(items)
 }
 
-func setupTestWorld(t *testing.T) (*ecs.World, types.EntityID, types.Handle) {
+func setupTestWorld(t testing.TB) (*ecs.World, types.EntityID, types.Handle) {
 	world := ecs.NewWorldForTesting()
 	playerID := types.EntityID(1000)
 	playerHandle := world.Spawn(playerID, nil)

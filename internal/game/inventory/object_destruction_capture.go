@@ -1,12 +1,14 @@
 package inventory
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 
 	constt "origin/internal/const"
 	"origin/internal/ecs"
 	"origin/internal/ecs/components"
+	"origin/internal/ecs/systems"
 	"origin/internal/itemdefs"
 	"origin/internal/types"
 )
@@ -88,6 +90,24 @@ func newReservedInventoryCapture(targetID types.EntityID, target types.Handle, r
 	capture.reservedRecipient = true
 	capture.rootTrees = make([]InventoryDataV1, len(roots))
 	return capture
+}
+
+// A move between roots may still be awaiting the next character checkpoint.
+// Persist both sides together whenever a grant writes any player inventory.
+func (c *ObjectLootCapture) rootSnapshots() ([]systems.InventorySnapshot, error) {
+	snapshots := make([]systems.InventorySnapshot, 0, len(c.rootTrees))
+	for index := range c.rootTrees {
+		data := &c.rootTrees[index]
+		encoded, err := json.Marshal(data)
+		if err != nil {
+			return nil, err
+		}
+		snapshots = append(snapshots, systems.InventorySnapshot{
+			CharacterID: int64(c.targetID), Kind: int16(data.Kind), InventoryKey: int16(data.Key),
+			Version: data.Version, Data: encoded,
+		})
+	}
+	return snapshots, nil
 }
 
 func newObjectLootCapture(targetID types.EntityID, roots []ecs.InventoryRefEntry, transformation bool) *ObjectLootCapture {

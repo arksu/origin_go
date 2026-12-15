@@ -1,7 +1,6 @@
 package inventory
 
 import (
-	"encoding/json"
 	"errors"
 	"math"
 
@@ -166,16 +165,7 @@ func (p *PreparedSkullGrant) Build(item components.InvItem) ([]systems.Inventory
 		root.Version++
 	}
 	p.built = &item
-	snapshots := make([]systems.InventorySnapshot, 0, len(p.capture.rootTrees))
-	for index := range p.capture.rootTrees {
-		data := &p.capture.rootTrees[index]
-		encoded, err := json.Marshal(data)
-		if err != nil {
-			return nil, err
-		}
-		snapshots = append(snapshots, systems.InventorySnapshot{CharacterID: int64(p.recipientID), Kind: int16(data.Kind), InventoryKey: int16(data.Key), Data: encoded, Version: data.Version})
-	}
-	return snapshots, nil
+	return p.capture.rootSnapshots()
 }
 
 // Apply runs only after the transaction is confirmed, under the shard lock.

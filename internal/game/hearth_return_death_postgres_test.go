@@ -217,7 +217,7 @@ func requireHearthReturnDeathState(t *testing.T, f *hearthReturnTransferFixture,
 	assert.False(t, ecs.HasComponent[components.LiftCarryState](shard.world, corpse), "transfer must not bind carry to the corpse")
 	assert.True(t, f.client.IsDeadObserverMode(), "the live connection must receive the ordinary permanent-death observer flow")
 	assert.Same(t, f.client, shard.Clients[10])
-	assert.Equal(t, shard.layer, f.client.Layer)
+	assert.Equal(t, shard.layer, f.client.Layer())
 
 	object := shard.world.GetHandleByEntityID(3000)
 	require.True(t, shard.world.Alive(object), "the transferred carry must remain at the death position")
@@ -251,7 +251,7 @@ func requireHearthReturnDeathPackets(t *testing.T, f *hearthReturnTransferFixtur
 	require.NoError(t, err)
 	f.client.Send(marker)
 	entries, dialogs, bodyFx := 0, 0, 0
-	shard := f.shards[f.client.Layer]
+	shard := f.shards[f.client.Layer()]
 	body, hasBody := ecs.GetComponent[components.Transform](shard.world, shard.world.GetHandleByEntityID(f.client.CharacterID))
 	require.True(t, hasBody)
 	readSoundLifecyclePacket(t, f.connection, func(packet *netproto.ServerMessage) bool {

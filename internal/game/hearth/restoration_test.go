@@ -90,7 +90,7 @@ func TestPrepareChunkActivationHydratesOfflineOwnersInOneBatch(t *testing.T) {
 		rows[0].OwnerLastPingAt = sql.NullTime{Time: time.UnixMilli(123000), Valid: true}
 		return rows, nil
 	}), nil)
-	require.NoError(t, runtime.PrepareChunkActivation(chunk))
+	require.NoError(t, runtime.PrepareChunkActivation(chunk, chunk.GetRawObjects()))
 	require.ErrorIs(t, readContext.Err(), context.Canceled)
 	for n, raw := range []*repository.Object{first, second} {
 		character := types.EntityID(70 + n)
@@ -107,7 +107,7 @@ func TestPrepareChunkActivationHydratesOfflineOwnersInOneBatch(t *testing.T) {
 		require.Equal(t, character, owner)
 		require.Same(t, raw, chunk.GetRawObjectByID(types.EntityID(raw.ID)))
 	}
-	require.NoError(t, runtime.PrepareChunkActivation(chunk))
+	require.NoError(t, runtime.PrepareChunkActivation(chunk, chunk.GetRawObjects()))
 	require.Equal(t, 1, reads, "known runtime ownership avoids another query on activation retry")
 }
 
@@ -134,12 +134,12 @@ func TestPrepareChunkActivationSavesAllOrphansBeforeChangingRaw(t *testing.T) {
 		}
 		return nil
 	}))
-	require.NoError(t, runtime.PrepareChunkActivation(chunk))
+	require.NoError(t, runtime.PrepareChunkActivation(chunk, chunk.GetRawObjects()))
 	for _, raw := range []*repository.Object{first, second} {
 		require.Equal(t, campfire.DefID, chunk.GetRawObjectByID(types.EntityID(raw.ID)).TypeID)
 		require.Equal(t, f.result.DefID, raw.TypeID, "original snapshots remain immutable")
 	}
-	require.NoError(t, runtime.PrepareChunkActivation(chunk))
+	require.NoError(t, runtime.PrepareChunkActivation(chunk, chunk.GetRawObjects()))
 	require.Equal(t, 1, reads)
 	require.Equal(t, 1, saves)
 }
@@ -176,7 +176,7 @@ func TestPrepareChunkActivationRuntimeStateWins(t *testing.T) {
 				require.NoError(t, runtime.Index.MarkTerminalPending(70))
 			}
 			before := runtime.Index.Snapshot(70)
-			require.NoError(t, runtime.PrepareChunkActivation(chunk))
+			require.NoError(t, runtime.PrepareChunkActivation(chunk, chunk.GetRawObjects()))
 			switch scenario {
 			case "current", "pending_current":
 				require.Zero(t, reads)
@@ -206,8 +206,8 @@ func TestPrepareChunkActivationSkipsNonCandidates(t *testing.T) {
 	// 1000 already exists as the construction fixture's live site.
 	chunk.SetState(types.ChunkStateActive)
 	runtime := restorationRuntime(f, nil, nil)
-	require.NoError(t, runtime.PrepareChunkActivation(chunk))
-	require.NoError(t, runtime.PrepareChunkActivation(restorationChunk(f)))
+	require.NoError(t, runtime.PrepareChunkActivation(chunk, chunk.GetRawObjects()))
+	require.NoError(t, runtime.PrepareChunkActivation(restorationChunk(f), nil))
 	require.Equal(t, f.result.DefID, chunk.GetRawObjectByID(1000).TypeID)
 }
 
@@ -220,7 +220,7 @@ func TestPrepareChunkActivationWithoutHearthDefinitionNeedsNoPersistence(t *test
 	raw.TypeID = campfire.DefID
 	objectdefs.SetGlobalForTesting(objectdefs.NewRegistry([]objectdefs.ObjectDef{*campfire}))
 	runtime := restorationRuntime(f, nil, nil)
-	require.NoError(t, runtime.PrepareChunkActivation(chunk))
+	require.NoError(t, runtime.PrepareChunkActivation(chunk, chunk.GetRawObjects()))
 	require.Same(t, raw, chunk.GetRawObjectByID(200))
 }
 
@@ -262,7 +262,7 @@ func TestPrepareChunkActivationFatalFailuresLeaveRawUnchanged(t *testing.T) {
 				saver = nil
 			}
 			runtime := restorationRuntime(f, reader, saver)
-			require.Panics(t, func() { _ = runtime.PrepareChunkActivation(chunk) })
+			require.Panics(t, func() { _ = runtime.PrepareChunkActivation(chunk, chunk.GetRawObjects()) })
 			require.Same(t, first, chunk.GetRawObjectByID(200))
 			require.Same(t, second, chunk.GetRawObjectByID(201))
 			require.Equal(t, types.ChunkStatePreloaded, chunk.GetState())

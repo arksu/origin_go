@@ -13,6 +13,7 @@ import (
 
 	"origin/internal/config"
 	constt "origin/internal/const"
+	"origin/internal/core"
 	"origin/internal/ecs"
 	"origin/internal/ecs/components"
 	"origin/internal/eventbus"
@@ -75,6 +76,7 @@ func newHearthShutdownFixture(t *testing.T, logger *zap.Logger) (*hearthTerminal
 			playerInbox: network.NewPlayerCommandInbox(network.DefaultCommandQueueConfig()),
 			serverInbox: network.NewServerJobInbox(network.DefaultCommandQueueConfig()),
 		}
+		core.AttachColliderSpatial(shard.world)
 		shard.chunkManager = gameworld.NewChunkManager(cfg, db, shard.world, shard, layer, 1, gameworld.NewObjectFactory(nil), nil, bus, logger)
 		shard.soundEvents, err = NewSoundEventService(soundTestProfiles(t), cfg.Game.Audio, shard)
 		require.NoError(t, err)
@@ -93,7 +95,7 @@ func newHearthShutdownFixture(t *testing.T, logger *zap.Logger) (*hearthTerminal
 	g.transferService = NewPlayerTransferService(g, logger)
 	g.setState(GameStateRunning)
 	var stopOnce sync.Once
-	stop := func() { stopOnce.Do(g.Stop) }
+	stop := func() { stopOnce.Do(func() { assert.NoError(t, g.Stop()) }) }
 	t.Cleanup(stop)
 	return f, g, stop
 }
@@ -181,7 +183,8 @@ func TestHearthTerminalPostgresGameStopWaitsForAdmittedOwningCalls(t *testing.T)
 				require.NoError(t, err)
 				g.handleAuth(client, 1, &netproto.C2S_Auth{Token: "shutdown-login"})
 			} else {
-				client.CharacterID, client.Layer = 10, 0
+				client.CharacterID = 10
+				client.SetLayer(0)
 				require.True(t, g.attachClientToWorld(source, client, 10, character, player))
 				g.transferService.RegisterParticipant(hearthShutdownTransferDeath{})
 				require.NoError(t, g.transferService.RequestTransfer(PlayerTransferRequest{PlayerID: 10, SourceLayer: 0, TargetLayer: 1, TargetX: 200, TargetY: 200, IgnoreObjectCollision: true}))

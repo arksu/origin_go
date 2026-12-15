@@ -20,7 +20,15 @@ import (
 	netproto "origin/internal/network/proto"
 )
 
-const plantCropActionID = "plant"
+const (
+	plantCropActionID    = "plant"
+	maxPlantingRawChecks = 64
+)
+
+type plantingSender interface {
+	contracts.MiniAlertSender
+	SendInventoryUpdate(types.EntityID, []*netproto.InventoryState)
+}
 
 type cropPlantingTerrain interface {
 	GetTileID(int, int) (byte, bool)
@@ -54,8 +62,7 @@ type plantCropActionHandler struct {
 	bySeed      map[uint32]*objectdefs.ObjectDef
 	variance    int64
 	actions     *ActionService
-	notify      func(*ecs.World, types.EntityID, types.Handle)
-	alerts      contracts.MiniAlertSender
+	sender      plantingSender
 	seeds       map[types.Handle]plantingSeed
 	candidates  []types.Handle
 	random      func() float64
@@ -65,14 +72,14 @@ type plantCropActionHandler struct {
 
 func newPlantCropActionHandler(w *ecs.World, terrain cropPlantingTerrain, ids contracts.EntityIDAllocator,
 	registry contracts.BehaviorRegistry, objects *objectdefs.Registry, items *itemdefs.Registry, variance int64,
-	notify func(*ecs.World, types.EntityID, types.Handle), alerts contracts.MiniAlertSender,
+	sender plantingSender,
 ) (*plantCropActionHandler, error) {
 	if w == nil || terrain == nil || ids == nil || registry == nil || objects == nil || items == nil || variance < 0 || variance > math.MaxUint32 {
 		return nil, fmt.Errorf("invalid crop planting dependencies or quality variance")
 	}
 	h := &plantCropActionHandler{
 		world: w, terrain: terrain, ids: ids, registry: registry, variance: variance,
-		notify: notify, alerts: alerts, bySeed: make(map[uint32]*objectdefs.ObjectDef),
+		sender: sender, bySeed: make(map[uint32]*objectdefs.ObjectDef),
 		seeds: make(map[types.Handle]plantingSeed), candidates: make([]types.Handle, 0, placementMaxCandidates),
 		random: rand.Float64, randomInt64: rand.Int64N,
 	}
@@ -168,6 +175,17 @@ func (h *plantCropActionHandler) ValidateTarget(w *ecs.World, playerID types.Ent
 	if chunk == nil || chunk.GetState() != types.ChunkStateActive || chunk.Layer != w.Layer {
 		return "ACTION_INVALID_TARGET"
 	}
+	// Activation can leave saved crops outside the collider index. Fail closed
+	// on a large backlog. Small batches of drops and live transfer copies are safe.
+	raw := chunk.GetRawObjects()
+	if len(raw) > maxPlantingRawChecks {
+		return "ACTION_INVALID_TARGET"
+	}
+	for _, object := range raw {
+		if object != nil && object.TypeID != constt.DroppedItemTypeID && !w.Alive(w.GetHandleByEntityID(types.EntityID(object.ID))) {
+			return "ACTION_INVALID_TARGET"
+		}
+	}
 	if !h.siteAvailable(w, player, x, y) {
 		return "PLANT_TILE_OCCUPIED"
 	}
@@ -245,11 +263,17 @@ func (h *plantCropActionHandler) AfterCompletion() {
 	plan := h.prepared
 	h.prepared = nil
 	delete(h.seeds, plan.player)
-	if h.notify != nil {
-		h.notify(h.world, plan.playerID, plan.player)
+	if h.sender == nil {
+		return
 	}
-	if plan.missed && h.alerts != nil {
-		h.alerts.SendMiniAlert(plan.playerID, &netproto.S2C_MiniAlert{
+	// A paid attempt always empties the hand. All other inventories are unchanged.
+	hand, _ := ecs.GetComponent[components.InventoryContainer](h.world, plan.seed.hand)
+	state := systems.BuildInventoryStateProto(systems.InventoryContainerState{
+		OwnerID: plan.playerID, Kind: uint8(constt.InventoryHand), Version: hand.Version,
+	})
+	h.sender.SendInventoryUpdate(plan.playerID, []*netproto.InventoryState{state})
+	if plan.missed {
+		h.sender.SendMiniAlert(plan.playerID, &netproto.S2C_MiniAlert{
 			Severity: netproto.AlertSeverity_ALERT_SEVERITY_INFO, ReasonCode: "PLANTING_MISSED", TtlMs: 3000,
 		})
 	}

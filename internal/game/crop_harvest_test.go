@@ -15,6 +15,7 @@ import (
 	"origin/internal/game/behaviors"
 	"origin/internal/game/behaviors/contracts"
 	"origin/internal/game/inventory"
+	gameworld "origin/internal/game/world"
 	"origin/internal/itemdefs"
 	"origin/internal/objectdefs"
 	"origin/internal/types"
@@ -233,7 +234,7 @@ func TestCropHarvestShutdownDrainsAcceptedWorkerWithoutHoldingShardLock(t *testi
 	f.chunks.jobs = nil
 	done := make(chan struct{})
 	go func() { job.Complete(job.Run()); close(done) }()
-	shard.drainCropHarvest()
+	require.NoError(t, shard.drainCropHarvest())
 	<-done
 	require.True(t, f.harvest.closed)
 	require.False(t, shard.pendingCropHarvest())
@@ -242,6 +243,89 @@ func TestCropHarvestShutdownDrainsAcceptedWorkerWithoutHoldingShardLock(t *testi
 	for _, pins := range f.chunks.pins {
 		require.Zero(t, pins)
 	}
+}
+
+func TestCropHarvestShutdownRetriesBeforeGameplayBackoffExpires(t *testing.T) {
+	f := newCropHarvestFixture(t)
+	shard := &Shard{world: f.w, cropHarvest: f.harvest, logger: zap.NewNop()}
+	f.harvest.deps.withWorldRead = shard.WithWorldRead
+	f.admit(t)
+	clock := ecs.GetResource[ecs.TimeState](f.w)
+	clock.Now = time.Now()
+	for _, delay := range []time.Duration{1, 2, 4, 8, 16, 32, 60} {
+		f.persist.err = context.DeadlineExceeded
+		f.chunks.runOne(t)
+		f.harvest.Update()
+		require.Equal(t, clock.Now.Add(delay*time.Second), f.harvest.operations[0].due)
+		if delay < 60 {
+			clock.Now = clock.Now.Add(delay * time.Second)
+			f.harvest.Update()
+		}
+	}
+	// Resume the real persistence worker with the original pin and payload.
+	workers := gameworld.NewChunkManager(spotLifecycleConfig(), nil, f.w, shard, 0, 1, gameworld.NewObjectFactory(nil), nil, nil, shard.logger)
+	t.Cleanup(workers.Stop)
+	f.harvest.deps.chunks = &cropRetryChunks{destructionChunksFixture: f.chunks, workers: workers}
+	before := *clock
+	require.NoError(t, shard.drainCropHarvestFor(2*time.Second))
+	require.Equal(t, before, *clock)
+	require.Len(t, f.persist.records, 8)
+	require.Equal(t, f.persist.records[0], f.persist.records[7])
+	require.Equal(t, 1, f.ids.calls)
+	require.Equal(t, 1, f.grants)
+	require.False(t, shard.pendingCropHarvest())
+	require.False(t, ecs.InventoryOwnerReserved(f.w, 500))
+	require.Zero(t, f.chunks.pins[types.ChunkCoord{}])
+}
+
+type cropRetryChunks struct {
+	*destructionChunksFixture
+	workers *gameworld.ChunkManager
+}
+
+func (c *cropRetryChunks) SubmitPersistenceJob(job gameworld.PersistenceJob) bool {
+	return c.workers.SubmitPersistenceJob(job)
+}
+
+func TestCropHarvestShutdownBackoffStartsAfterQueueAcceptsRetry(t *testing.T) {
+	f := newCropHarvestFixture(t)
+	f.admit(t)
+	f.persist.err = context.DeadlineExceeded
+	f.chunks.runOne(t)
+	now := time.Now()
+	deadline := now.Add(5 * time.Second)
+	f.chunks.accept = false
+	f.harvest.update(now, deadline)
+	require.Empty(t, f.chunks.jobs)
+	f.chunks.accept = true
+	f.harvest.update(now, deadline)
+	require.Len(t, f.chunks.jobs, 1)
+	f.persist.err = context.DeadlineExceeded
+	f.chunks.runOne(t)
+	f.harvest.update(now, deadline)
+	f.harvest.update(now.Add(time.Second-time.Millisecond), deadline)
+	require.Empty(t, f.chunks.jobs)
+	f.harvest.update(now.Add(time.Second), deadline)
+	f.chunks.runOne(t)
+	f.harvest.update(now.Add(time.Second), deadline)
+	require.Zero(t, f.harvest.count)
+	require.Equal(t, 1, f.grants)
+	require.Equal(t, 1, f.ids.calls)
+}
+
+func TestCropHarvestShutdownDeadlineRetainsUnresolvedReservation(t *testing.T) {
+	f := newCropHarvestFixture(t)
+	shard := &Shard{world: f.w, cropHarvest: f.harvest, logger: zap.NewNop()}
+	f.admit(t)
+	f.persist.err = context.DeadlineExceeded
+	f.chunks.runOne(t)
+	require.ErrorIs(t, shard.drainCropHarvestFor(0), context.DeadlineExceeded)
+	require.Empty(t, f.chunks.jobs)
+	require.True(t, ecs.InventoryOwnerReserved(f.w, 500))
+	require.True(t, ecs.ObjectDestructionPending(f.w, f.target))
+	require.Equal(t, 1, f.chunks.pins[types.ChunkCoord{}])
+	require.Zero(t, f.grants)
+	require.Zero(t, f.rejects)
 }
 
 func TestCropHarvestUncertainCommitRetriesExactPayloadWithoutRecharge(t *testing.T) {

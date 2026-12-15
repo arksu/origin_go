@@ -26,7 +26,8 @@ func TestPlayerActivityPostgresPingDisconnectAndRestart(t *testing.T) {
 	g.shardManager.shards[0] = f.shards[0]
 	g.playerActivity = newPlayerActivity(f.db.Queries().UpdateCharacterActivity, f.runtime.Index.RecordPing, g.logger)
 	client, _ := connectPlayerSpawnTestClient(t)
-	client.CharacterID, client.Layer = 10, 1
+	client.CharacterID = 10
+	client.SetLayer(1)
 	clock := g.clock.(*timeutil.ManualClock)
 	g.playerActivity.beginSession(10, client.ID, 42)
 	require.NoError(t, f.db.Queries().SetCharacterOnline(t.Context(), 10))
@@ -55,7 +56,8 @@ func TestPlayerActivityPostgresPingDisconnectAndRestart(t *testing.T) {
 	require.Equal(t, lastPing.UnixMilli(), restarted.Index.Snapshot(10).LastPingUnixMs)
 	// A replacement connection keeps the fractional second but excludes its gap.
 	next, _ := connectPlayerSpawnTestClient(t)
-	next.CharacterID, next.Layer = 10, 1
+	next.CharacterID = 10
+	next.SetLayer(1)
 	g.playerActivity.beginSession(10, next.ID, row.OnlineTime)
 	clock.Advance(time.Hour)
 	g.handlePing(next, 3, &netproto.C2S_Ping{})

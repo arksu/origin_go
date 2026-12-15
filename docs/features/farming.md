@@ -18,11 +18,17 @@ collider footprints also prevent planting at its center. Players and loose drops
 do not occupy planting space. Invalid, canceled or unavailable attempts consume
 neither seed nor action stamina. Ordinary movement can still cost stamina.
 
+An active chunk can still have saved objects waiting for activation. Planting
+checks up to 64 pending entries and waits if a static object has yet to enter
+the world. Larger backlogs temporarily block planting across the chunk, even
+when all pending objects are loose drops.
+
 Each crop definition configures `plantingSuccessChance` in [0, 1], default 1.
 A valid random miss consumes the seed and stamina but creates no crop; it is a
 completed paid attempt and sends an informational alert. Successful planting
 creates the crop before committing seed consumption, and preparation failure
-leaves the seed intact. Hand offsets are cleared and its revision advances.
+leaves the seed intact. Both paid outcomes clear the hand offsets, advance the
+hand revision and send only the updated hand to the player.
 
 Crops are ordinary damageable static objects with 100 HP and a 4×4 collider.
 Collider layer/mask remain zero at every stage: walking through crops is harmless.
@@ -106,10 +112,18 @@ uses an upsert that can resurrect the crop. Confirmed results apply through the
 owning shard, normal lifecycle cleanup, raw-cache installation and visibility.
 Ground activation retains the existing bounded work and ECS-capacity retry path.
 
+When any harvest item enters the inventory, the transaction saves every player
+inventory root together. This preserves both sides of moves made since the last
+checkpoint. Only changed containers advance their revisions and reach the
+client. An all-ground harvest skips player inventory writes.
+
 A proven permanent failure before commit preserves the crop, releases its
 reservations, rearms growth, refunds action stamina and alerts the player.
 Uncertain commit results retain the same payload and retry with backoff. Shutdown
 stops admission and drains operations before stopping persistence workers.
+Each shard retries pending harvests immediately, then waits one second between
+failed attempts. After 30 seconds, unresolved harvests keep their reservations
+to prevent stale saves. The server finishes cleanup and exits with status 1.
 
 ## Verification
 

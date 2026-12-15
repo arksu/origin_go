@@ -34,7 +34,8 @@ func addHearthCollisionTestObject(shard *Shard, id types.EntityID, x, y int, beh
 		ecs.AddComponent(w, handle, components.Collider{HalfWidth: 6, HalfHeight: 6, Layer: constt.PlayerLayer, Mask: constt.PlayerMask})
 		ecs.AddComponent(w, handle, components.ObjectInternalState{})
 	})
-	shard.chunkManager.GetChunk(types.ChunkCoord{}).Spatial().AddStatic(handle, x, y)
+	coord := types.WorldToChunkCoord(x, y, constt.ChunkSize, constt.CoordPerTile)
+	shard.chunkManager.GetChunk(coord).Spatial().AddStatic(handle, x, y)
 	return handle
 }
 
@@ -93,6 +94,33 @@ func TestHearthCollisionPlayerSpawn(t *testing.T) {
 				require.Equal(t, types.InvalidHandle, handle)
 				require.Equal(t, types.InvalidHandle, shard.world.GetHandleByEntityID(10))
 			}
+		})
+	}
+}
+
+func TestHearthSpawnChecksFullColliderAcrossBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		x, obstacleX int
+		clear        bool
+	}{
+		{"adjacent_cell", 200, 208, false},
+		{"adjacent_chunk", constt.ChunkWorldSize - 6, constt.ChunkWorldSize + 2, false},
+		{"right_contact", 200, 211, true},
+		{"left_contact", 200, 189, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			shard, runtime, _ := newHearthCollisionTestShard(t)
+			shard.cfg.Game.WorldWidthChunks = 2
+			if tc.obstacleX >= constt.ChunkWorldSize {
+				require.NoError(t, shard.PrepareEntityAOI(t.Context(), 11, tc.obstacleX, 200))
+			}
+			seedHearthCollisionTestHome(t, runtime, 10, &hearth.Home{Object: hearth.ObjectKey{Region: 1, ID: 200}, X: 200, Y: 200})
+			addHearthCollisionTestObject(shard, 300, tc.obstacleX, 200, nil)
+			require.NoError(t, shard.PrepareEntityAOI(t.Context(), 10, tc.x, 200))
+			handle, err := shard.trySpawnPlayerWithPolicy(tc.x, 200, repository.Character{ID: 10}, nil, SpawnCollisionPolicy{})
+			require.NoError(t, err)
+			require.Equal(t, tc.clear, shard.world.Alive(handle))
 		})
 	}
 }

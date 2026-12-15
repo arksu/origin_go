@@ -11,6 +11,7 @@ import (
 	constt "origin/internal/const"
 	"origin/internal/ecs"
 	"origin/internal/ecs/components"
+	"origin/internal/game/behaviors/contracts"
 	"origin/internal/game/inventory"
 	gameworld "origin/internal/game/world"
 	"origin/internal/itemdefs"
@@ -36,6 +37,7 @@ var (
 	ErrObjectDestructionQueueFull      = errors.New("object destruction: queue is full")
 	ErrObjectDestructionStopped        = errors.New("object destruction: admission stopped")
 	ErrObjectDestructionPending        = errors.New("object destruction: already pending")
+	ErrObjectRemovalProtected          = errors.New("object destruction: removal is prohibited")
 	ErrInvalidTransientRemoval         = errors.New("object destruction: transient removal requires an inventory-free transient object")
 	ErrObjectDestructionCapture        = errors.New("object destruction: source changed during capture")
 	ErrObjectDestructionOverflow       = errors.New("object destruction: item count or identity overflow")
@@ -76,6 +78,7 @@ type ObjectDestructionIDs interface {
 // Quarantine is synchronous; background workers may only use WithWorldRead.
 type ObjectDestructionDependencies struct {
 	Chunks                 ObjectDestructionChunks
+	BehaviorRegistry       contracts.BehaviorRegistry
 	Persister              ObjectDestructionPersister
 	IDs                    ObjectDestructionIDs
 	Items                  *itemdefs.Registry
@@ -202,6 +205,9 @@ func (s *ObjectDestructionService) PrepareTarget(target types.Handle) error {
 	if s.closed {
 		return ErrObjectDestructionStopped
 	}
+	if info, ok := ecs.GetComponent[components.EntityInfo](s.world, target); ok && !objectRemovalAllowed(s.deps.BehaviorRegistry, info.Behaviors) {
+		return ErrObjectRemovalProtected
+	}
 	state := ecs.GetResource[ecs.ObjectDestructionState](s.world)
 	if state.Pending[target] {
 		return ErrObjectDestructionPending
@@ -258,8 +264,13 @@ func (s *ObjectDestructionService) TransformWithLoot(target types.Handle, destin
 // reservations are committed or canceled before releasing the shard lock.
 func (s *ObjectDestructionService) reserve(target types.Handle) (objectDestructionReservation, error) {
 	// Runtime-only objects must never enter the durable replacement queue.
-	if info, ok := ecs.GetComponent[components.EntityInfo](s.world, target); ok && info.Transient {
+	info, hasInfo := ecs.GetComponent[components.EntityInfo](s.world, target)
+	if hasInfo && info.Transient {
 		return objectDestructionReservation{}, ErrInvalidTransientRemoval
+	}
+	// Preparation may predate an in-place change of definition.
+	if hasInfo && !objectRemovalAllowed(s.deps.BehaviorRegistry, info.Behaviors) {
+		return objectDestructionReservation{}, ErrObjectRemovalProtected
 	}
 	if s.closed {
 		return objectDestructionReservation{}, ErrObjectDestructionStopped
@@ -281,7 +292,6 @@ func (s *ObjectDestructionService) reserve(target types.Handle) (objectDestructi
 		return objectDestructionReservation{}, ErrObjectDestructionOverflow
 	}
 	id, ok := s.world.GetExternalID(target)
-	info, hasInfo := ecs.GetComponent[components.EntityInfo](s.world, target)
 	position, hasPosition := ecs.GetComponent[components.Transform](s.world, target)
 	chunk, hasChunk := ecs.GetComponent[components.ChunkRef](s.world, target)
 	if !ok || !hasInfo || !hasPosition || !hasChunk || info.Region != s.deps.Region ||

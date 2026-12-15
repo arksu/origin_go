@@ -14,6 +14,8 @@ type hearthBehavior struct{}
 
 func (hearthBehavior) Key() string { return "hearth" }
 
+func (hearthBehavior) AllowsRemoval() bool { return false }
+
 func (hearthBehavior) ValidateAndApplyDefConfig(ctx *contracts.BehaviorDefConfigContext) (int, error) {
 	if ctx == nil {
 		return 0, fmt.Errorf("hearth def config context is nil")

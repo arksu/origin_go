@@ -54,6 +54,7 @@ const titleRight = computed(() => props.closable
 const left = ref(110)
 const top = ref(50)
 const draggableTarget = ref<HTMLDivElement | null>(null)
+let boundsObserver: ResizeObserver | undefined
 
 let clientX = 0
 let clientY = 0
@@ -138,6 +139,12 @@ onMounted(async () => {
     if (windowElement && container) {
       left.value = Math.max(0, Math.round((container.clientWidth - windowElement.offsetWidth) / 2))
       top.value = Math.max(0, Math.round((container.clientHeight - windowElement.offsetHeight) / 2))
+      // Keep recovery controls reachable after rotation without resetting a drag.
+      boundsObserver = new ResizeObserver(() => {
+        left.value = Math.max(0, Math.min(left.value, container.clientWidth - windowElement.offsetWidth))
+        top.value = Math.max(0, Math.min(top.value, container.clientHeight - windowElement.offsetHeight))
+      })
+      boundsObserver.observe(container)
     }
   } else if (props.persistPosition) {
     const storedLeft = localStorage.getItem('wnd_' + props.id + '_left')
@@ -148,6 +155,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  boundsObserver?.disconnect()
   if (document.onmousemove === onDrag) document.onmousemove = null
   if (document.onmouseup === onDragEnd) document.onmouseup = null
   document.removeEventListener('touchmove', onTouchDrag)

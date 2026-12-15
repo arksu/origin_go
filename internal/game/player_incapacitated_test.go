@@ -85,7 +85,7 @@ func TestTeleportRejectsIncapacitatedPlayerBeforeLeavingOrParticipantCapture(t *
 			ecs.AddComponent(w, h, health)
 			ecs.AddComponent(w, h, components.Transform{X: 100, Y: 200})
 		})
-		client := &network.Client{ID: 2, CharacterID: 1, Layer: 0}
+		client := &network.Client{ID: 2, CharacterID: 1}
 		client.InWorld.Store(true)
 		shard := &Shard{world: world, Clients: map[types.EntityID]*network.Client{1: client}}
 		participant := &transferSaveGuardParticipant{}

@@ -54,3 +54,38 @@ func TestPlayerActionRoutesMoveDirection(t *testing.T) {
 		t.Fatalf("invalid input enqueued: %v", commands)
 	}
 }
+
+func TestPlayerActionRoutesOneLayerDuringTransfer(t *testing.T) {
+	const count = 1024
+	cfg := network.CommandQueueConfig{MaxQueueSize: count, MaxPacketsPerSecond: count, MaxCommandsPerTickPerClient: count}
+	shards := map[int]*Shard{
+		0: {layer: 0, playerInbox: network.NewPlayerCommandInbox(cfg)},
+		1: {layer: 1, playerInbox: network.NewPlayerCommandInbox(cfg)},
+	}
+	g := &Game{shardManager: &ShardManager{shards: shards}}
+	client := &network.Client{ID: 1, CharacterID: 42}
+	client.InWorld.Store(true)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < count; i++ {
+			client.SetLayer(i % 2)
+		}
+	}()
+	for i := 1; i <= count; i++ {
+		g.handleActivateAction(client, uint32(i), &netproto.C2S_ActivateAction{ActionId: "travel_to_hearth_fire"})
+	}
+	<-done
+	received := 0
+	for layer, shard := range shards {
+		for _, cmd := range shard.PlayerInbox().Drain() {
+			if cmd.Layer != layer {
+				t.Fatalf("command routed to layer %d with layer %d", layer, cmd.Layer)
+			}
+			received++
+		}
+	}
+	if received != count {
+		t.Fatalf("received %d/%d commands", received, count)
+	}
+}

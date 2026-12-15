@@ -12,7 +12,9 @@ import (
 	"origin/internal/ecs"
 	"origin/internal/ecs/components"
 	"origin/internal/game/behaviors"
+	"origin/internal/game/hearth"
 	gameworld "origin/internal/game/world"
+	netproto "origin/internal/network/proto"
 	"origin/internal/persistence/repository"
 	"origin/internal/types"
 
@@ -285,6 +287,8 @@ func TestHearthReturnPostgresCarrySourcePinReleasedAfterTransferFailures(t *test
 					return types.InvalidHandle, character, fmt.Errorf("injected target spawn failure")
 				}
 			case "persist_once", "persist_fallback":
+				f.shards[0].liftService.alerts = f.shards[0]
+				readSoundLifecycleEntry(t, f.connection)
 				releaseFallback = make(chan struct{})
 				fallbackGate = &hearthCarryFallbackGate{
 					LiftCarryTransferParticipant: NewLiftCarryTransferParticipant(f.game.logger),
@@ -358,15 +362,19 @@ func TestHearthReturnPostgresCarrySourcePinReleasedAfterTransferFailures(t *test
 				require.True(t, lateParticipant.captured)
 				require.ErrorContains(t, resultErr, "participant save_guard capture failed")
 				require.Equal(t, 1, counts[10], "capture failure leaves the original player attached")
-				require.Zero(t, counts[3000], "the earlier carry capture must have run")
+				require.Equal(t, f.player, f.source.world.GetHandleByEntityID(10))
 			case "rollback_spawn":
 				require.ErrorContains(t, resultErr, "injected target spawn failure")
-				require.Zero(t, counts[10], "blocked source terrain must reject rollback spawn too")
-				require.Zero(t, counts[3000])
 			default:
 				// Participant failure keeps the successful player transfer and
 				// force-drops the object. Check that both persistence attempts ran.
 				require.NoError(t, resultErr)
+				readSoundLifecycleEntry(t, f.connection)
+				alert := readSoundLifecyclePacket(t, f.connection, func(packet *netproto.ServerMessage) bool {
+					return packet.GetMiniAlert() != nil
+				}).GetMiniAlert()
+				require.Equal(t, "LIFT_TRANSFER_RESTORE_FAILED", alert.ReasonCode)
+				require.Equal(t, netproto.AlertSeverity_ALERT_SEVERITY_WARNING, alert.Severity)
 				var attempts int
 				require.NoError(t, f.db.Pool().QueryRow(t.Context(), `SELECT last_value FROM carry_persist_attempt`).Scan(&attempts))
 				require.Equal(t, 2, attempts)
@@ -389,6 +397,17 @@ func TestHearthReturnPostgresCarrySourcePinReleasedAfterTransferFailures(t *test
 					// without claiming a failed write moved durable ownership.
 					require.Equal(t, 1, row.Layer)
 				}
+			}
+			if fallbackGate == nil {
+				require.Equal(t, 1, counts[10])
+				require.Equal(t, 1, counts[3000])
+				require.Equal(t, wantInventories, hearthTransferInventoryData(t, f.source))
+				player := f.source.world.GetHandleByEntityID(10)
+				carry, ok := ecs.GetComponent[components.LiftCarryState](f.source.world, player)
+				require.True(t, ok)
+				require.Equal(t, f.source.world.GetHandleByEntityID(3000), carry.ObjectHandle)
+				require.False(t, f.source.actionService.isOnCooldown(f.source.world, player, hearth.ReturnActionID))
+				require.True(t, f.client.InWorld.Load())
 			}
 			func() {
 				f.source.mu.Lock()

@@ -7,6 +7,7 @@ import (
 	constt "origin/internal/const"
 	"origin/internal/ecs"
 	"origin/internal/ecs/components"
+	"origin/internal/game/behaviors"
 	"origin/internal/game/behaviors/contracts"
 	netproto "origin/internal/network/proto"
 	"origin/internal/playerstate"
@@ -14,6 +15,19 @@ import (
 
 	"go.uber.org/zap"
 )
+
+func objectRemovalAllowed(registry contracts.BehaviorRegistry, keys []string) bool {
+	if registry == nil && len(keys) > 0 {
+		registry = behaviors.MustDefaultRegistry()
+	}
+	for _, key := range keys {
+		behavior, _ := registry.GetBehavior(key)
+		if policy, ok := behavior.(contracts.RemovalPolicy); ok && !policy.AllowsRemoval() {
+			return false
+		}
+	}
+	return true
+}
 
 // quarantineDestroyedObject hides the dead source while keeping its inventories
 // available exclusively to the background snapshot. The owning shard is locked.

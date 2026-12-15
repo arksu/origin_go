@@ -23,6 +23,7 @@ type liftCarryTransferState struct {
 	ObjectSnapshot gameworld.EmbeddedObjectSnapshotV1
 	LiftedMeta     components.LiftedObjectState
 	CarryStartedAt int64
+	restoreFailed  bool
 
 	SourceLayer        int
 	SourceChunk        types.ChunkCoord
@@ -179,8 +180,10 @@ func (p *LiftCarryTransferParticipant) OnTargetRestoreFailure(
 	if targetShard == nil || targetShard.liftService == nil {
 		return
 	}
-	_ = targetShard.liftService.ForceDropCarryAtPlayerPosition(targetShard.world, req.PlayerID, playerHandle, true)
-	targetShard.liftService.sendWarning(req.PlayerID, "LIFT_TRANSFER_RESTORE_FAILED")
+	_ = targetShard.liftService.ForceDropCarryAtPlayerPosition(targetShard.world, req.PlayerID, playerHandle, false)
+	if state != nil {
+		state.restoreFailed = true
+	}
 
 	if g != nil && state != nil && state.HasCarry {
 		// Best effort persistence for the force-dropped object if it exists.
@@ -220,6 +223,19 @@ func (p *LiftCarryTransferParticipant) OnTargetRestoreFailure(
 	p.logger.Error("Lift transfer restore failed (teleport completed; carry canceled/force-drop attempted)",
 		fields...,
 	)
+}
+
+// The session is absent from the shard's client map during restoration.
+// Send only the final state, after this transfer's EnterWorld.
+func (state *liftCarryTransferState) afterTransferAttach(shard *Shard, id types.EntityID, player types.Handle) {
+	if state == nil || !state.HasCarry || shard.liftService == nil {
+		return
+	}
+	if state.restoreFailed {
+		shard.liftService.sendWarning(id, "LIFT_TRANSFER_RESTORE_FAILED")
+	} else if carry, ok := ecs.GetComponent[components.LiftCarryState](shard.world, player); ok && carry.ObjectEntityID == state.ObjectEntityID {
+		shard.liftService.sendCarryState(id, true, carry.ObjectEntityID)
+	}
 }
 
 func (p *LiftCarryTransferParticipant) restoreCarryToShard(
@@ -283,7 +299,6 @@ func (p *LiftCarryTransferParticipant) restoreCarryToShard(
 	}
 
 	shard.liftService.reconcileMovementModeForCarry(shard.world, playerHandle)
-	shard.liftService.sendCarryState(req.PlayerID, true, state.ObjectEntityID)
 
 	if persistMovedObject {
 		if err := g.objectFactory.PersistWorldObjectNow(g.db, shard.world, objectHandle); err != nil {

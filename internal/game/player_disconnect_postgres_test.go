@@ -25,7 +25,8 @@ func TestCharacterDisconnectPostgresLifecycle(t *testing.T) {
 			g.ctx = context.Background()
 			clock := g.clock.(*timeutil.ManualClock)
 			client, _ := connectPlayerSpawnTestClient(t)
-			client.CharacterID, client.Layer = 10, layer
+			client.CharacterID = 10
+			client.SetLayer(layer)
 			client.InWorld.Store(true)
 			source.Clients[10] = client
 			body := spawnSoundLifecycleEntity(t, source, 10, 200, 200)
@@ -46,7 +47,8 @@ func TestCharacterDisconnectPostgresLifecycle(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, again.DisconnectAt.Time.Equal(row.DisconnectAt.Time))
 			replacement, _ := connectPlayerSpawnTestClient(t)
-			replacement.CharacterID, replacement.Layer = 10, layer
+			replacement.CharacterID = 10
+			replacement.SetLayer(layer)
 			source.Clients[10] = replacement
 			require.NoError(t, f.db.Queries().SetCharacterOnline(t.Context(), 10))
 			g.handleDisconnect(client) // The old callback cannot affect a new session.

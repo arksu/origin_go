@@ -28,6 +28,9 @@ func (s *ObjectDestructionService) validateTransientRemoval(target types.Handle)
 		ecs.HasComponent[components.EntityHealth](s.world, target) {
 		return ErrInvalidTransientRemoval
 	}
+	if !objectRemovalAllowed(s.deps.BehaviorRegistry, info.Behaviors) {
+		return ErrObjectRemovalProtected
+	}
 	if owner, exists := ecs.GetComponent[components.InventoryOwner](s.world, target); exists && len(owner.Inventories) != 0 {
 		return ErrInvalidTransientRemoval
 	}

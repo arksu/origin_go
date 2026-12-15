@@ -306,11 +306,12 @@ func (g *Game) handlePlayerAction(c *network.Client, sequence uint32, action *ne
 	}
 
 	// Get the shard for this player
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		g.logger.Error("Shard not found for player action",
 			zap.Uint64("client_id", c.ID),
-			zap.Int("layer", c.Layer))
+			zap.Int("layer", layer))
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
 	}
@@ -363,7 +364,7 @@ func (g *Game) handlePlayerAction(c *network.Client, sequence uint32, action *ne
 		CommandType: cmdType,
 		Payload:     payload,
 		ReceivedAt:  receivedAt,
-		Layer:       c.Layer,
+		Layer:       layer,
 	}
 
 	if err := shard.PlayerInbox().Enqueue(cmd); err != nil {
@@ -400,11 +401,12 @@ func (g *Game) handleMovementMode(c *network.Client, sequence uint32, movementMo
 		return
 	}
 
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		g.logger.Error("Shard not found for movement mode update",
 			zap.Uint64("client_id", c.ID),
-			zap.Int("layer", c.Layer))
+			zap.Int("layer", layer))
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
 	}
@@ -416,7 +418,7 @@ func (g *Game) handleMovementMode(c *network.Client, sequence uint32, movementMo
 		CommandType: network.CmdSetMovementMode,
 		Payload:     movementMode,
 		ReceivedAt:  time.Now(),
-		Layer:       c.Layer,
+		Layer:       layer,
 	}
 
 	if err := shard.PlayerInbox().Enqueue(cmd); err != nil {
@@ -476,11 +478,12 @@ func (g *Game) handleChatMessage(c *network.Client, sequence uint32, chat *netpr
 	text = strings.TrimSpace(text)
 
 	// Get shard
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		g.logger.Error("Shard not found for chat message",
 			zap.Uint64("client_id", c.ID),
-			zap.Int("layer", c.Layer))
+			zap.Int("layer", layer))
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
 	}
@@ -496,7 +499,7 @@ func (g *Game) handleChatMessage(c *network.Client, sequence uint32, chat *netpr
 			Text:    text,
 		},
 		ReceivedAt: time.Now(),
-		Layer:      c.Layer,
+		Layer:      layer,
 	}
 
 	if err := shard.PlayerInbox().Enqueue(cmd); err != nil {
@@ -532,11 +535,12 @@ func (g *Game) handleInventoryOp(c *network.Client, sequence uint32, inventoryOp
 		return
 	}
 
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		g.logger.Error("Shard not found for inventory op",
 			zap.Uint64("client_id", c.ID),
-			zap.Int("layer", c.Layer))
+			zap.Int("layer", layer))
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
 	}
@@ -550,7 +554,7 @@ func (g *Game) handleInventoryOp(c *network.Client, sequence uint32, inventoryOp
 		CommandType: network.CmdInventoryOp,
 		Payload:     inventoryOp.Op,
 		ReceivedAt:  time.Now(),
-		Layer:       c.Layer,
+		Layer:       layer,
 	}
 
 	if err := shard.PlayerInbox().Enqueue(cmd); err != nil {
@@ -587,7 +591,8 @@ func (g *Game) handleOpenContainer(c *network.Client, sequence uint32, msg *netp
 		return
 	}
 
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
@@ -600,7 +605,7 @@ func (g *Game) handleOpenContainer(c *network.Client, sequence uint32, msg *netp
 		CommandType: network.CmdOpenContainer,
 		Payload:     msg.Ref,
 		ReceivedAt:  time.Now(),
-		Layer:       c.Layer,
+		Layer:       layer,
 	}
 	_ = shard.PlayerInbox().Enqueue(cmd)
 }
@@ -615,7 +620,8 @@ func (g *Game) handleCloseContainer(c *network.Client, sequence uint32, msg *net
 		return
 	}
 
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
@@ -628,7 +634,7 @@ func (g *Game) handleCloseContainer(c *network.Client, sequence uint32, msg *net
 		CommandType: network.CmdCloseContainer,
 		Payload:     msg.Ref,
 		ReceivedAt:  time.Now(),
-		Layer:       c.Layer,
+		Layer:       layer,
 	}
 	_ = shard.PlayerInbox().Enqueue(cmd)
 }
@@ -642,7 +648,8 @@ func (g *Game) handleStartCraftOne(c *network.Client, sequence uint32, msg *netp
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INVALID_REQUEST, "Invalid craft request")
 		return
 	}
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
@@ -654,7 +661,7 @@ func (g *Game) handleStartCraftOne(c *network.Client, sequence uint32, msg *netp
 		CommandType: network.CmdStartCraftOne,
 		Payload:     msg,
 		ReceivedAt:  time.Now(),
-		Layer:       c.Layer,
+		Layer:       layer,
 	}
 	_ = shard.PlayerInbox().Enqueue(cmd)
 }
@@ -668,7 +675,8 @@ func (g *Game) handleStartCraftMany(c *network.Client, sequence uint32, msg *net
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INVALID_REQUEST, "Invalid craft request")
 		return
 	}
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
@@ -680,7 +688,7 @@ func (g *Game) handleStartCraftMany(c *network.Client, sequence uint32, msg *net
 		CommandType: network.CmdStartCraftMany,
 		Payload:     msg,
 		ReceivedAt:  time.Now(),
-		Layer:       c.Layer,
+		Layer:       layer,
 	}
 	_ = shard.PlayerInbox().Enqueue(cmd)
 }
@@ -694,7 +702,8 @@ func (g *Game) handleStartBuild(c *network.Client, sequence uint32, msg *netprot
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INVALID_REQUEST, "Invalid build request")
 		return
 	}
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
@@ -706,7 +715,7 @@ func (g *Game) handleStartBuild(c *network.Client, sequence uint32, msg *netprot
 		CommandType: network.CmdStartBuild,
 		Payload:     msg,
 		ReceivedAt:  time.Now(),
-		Layer:       c.Layer,
+		Layer:       layer,
 	})
 }
 
@@ -719,7 +728,8 @@ func (g *Game) handleBuildProgress(c *network.Client, sequence uint32, msg *netp
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INVALID_REQUEST, "Invalid build progress request")
 		return
 	}
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
@@ -731,7 +741,7 @@ func (g *Game) handleBuildProgress(c *network.Client, sequence uint32, msg *netp
 		CommandType: network.CmdBuildProgress,
 		Payload:     msg,
 		ReceivedAt:  time.Now(),
-		Layer:       c.Layer,
+		Layer:       layer,
 	})
 }
 
@@ -744,7 +754,8 @@ func (g *Game) handleBuildTakeBack(c *network.Client, sequence uint32, msg *netp
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INVALID_REQUEST, "Invalid build take-back request")
 		return
 	}
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
@@ -756,7 +767,7 @@ func (g *Game) handleBuildTakeBack(c *network.Client, sequence uint32, msg *netp
 		CommandType: network.CmdBuildTakeBack,
 		Payload:     msg,
 		ReceivedAt:  time.Now(),
-		Layer:       c.Layer,
+		Layer:       layer,
 	})
 }
 
@@ -769,14 +780,15 @@ func (g *Game) handleActivateAction(c *network.Client, sequence uint32, msg *net
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INVALID_REQUEST, "Action ID is required")
 		return
 	}
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
 	}
 	_ = shard.PlayerInbox().Enqueue(&network.PlayerCommand{
 		ClientID: c.ID, CharacterID: c.CharacterID, CommandID: uint64(sequence),
-		CommandType: network.CmdActivateAction, Payload: msg, ReceivedAt: time.Now(), Layer: c.Layer,
+		CommandType: network.CmdActivateAction, Payload: msg, ReceivedAt: time.Now(), Layer: layer,
 	})
 }
 
@@ -789,14 +801,15 @@ func (g *Game) handleCancelAction(c *network.Client, sequence uint32, msg *netpr
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INVALID_REQUEST, "Invalid cancel request")
 		return
 	}
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
 	}
 	_ = shard.PlayerInbox().Enqueue(&network.PlayerCommand{
 		ClientID: c.ID, CharacterID: c.CharacterID, CommandID: uint64(sequence),
-		CommandType: network.CmdCancelAction, Payload: msg, ReceivedAt: time.Now(), Layer: c.Layer,
+		CommandType: network.CmdCancelAction, Payload: msg, ReceivedAt: time.Now(), Layer: layer,
 	})
 }
 
@@ -809,7 +822,8 @@ func (g *Game) handleOpenWindow(c *network.Client, sequence uint32, msg *netprot
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INVALID_REQUEST, "Invalid window name")
 		return
 	}
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
@@ -821,7 +835,7 @@ func (g *Game) handleOpenWindow(c *network.Client, sequence uint32, msg *netprot
 		CommandType: network.CmdOpenWindow,
 		Payload:     msg,
 		ReceivedAt:  time.Now(),
-		Layer:       c.Layer,
+		Layer:       layer,
 	})
 }
 
@@ -834,7 +848,8 @@ func (g *Game) handleCloseWindow(c *network.Client, sequence uint32, msg *netpro
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INVALID_REQUEST, "Invalid window name")
 		return
 	}
-	shard := g.shardManager.GetShard(c.Layer)
+	layer := c.Layer()
+	shard := g.shardManager.GetShard(layer)
 	if shard == nil {
 		c.SendError(netproto.ErrorCode_ERROR_CODE_INTERNAL_ERROR, "Invalid shard")
 		return
@@ -846,7 +861,7 @@ func (g *Game) handleCloseWindow(c *network.Client, sequence uint32, msg *netpro
 		CommandType: network.CmdCloseWindow,
 		Payload:     msg,
 		ReceivedAt:  time.Now(),
-		Layer:       c.Layer,
+		Layer:       layer,
 	})
 }
 
@@ -863,8 +878,9 @@ func (g *Game) handleDisconnect(c *network.Client) {
 	}
 
 	if c.CharacterID != 0 {
+		layer := c.Layer()
 		if c.IsDeadObserverMode() {
-			if shard := g.shardManager.GetShard(c.Layer); shard != nil {
+			if shard := g.shardManager.GetShard(layer); shard != nil {
 				playerEntityID := c.CharacterID
 				shard.PlayerInbox().RemoveClient(c.ID)
 				shard.ClientsMu.Lock()
@@ -882,7 +898,7 @@ func (g *Game) handleDisconnect(c *network.Client) {
 				g.logger.Debug("Dead observer session ended",
 					zap.Uint64("client_id", c.ID),
 					zap.Int64("character_id", int64(playerEntityID)),
-					zap.Int("layer", c.Layer),
+					zap.Int("layer", layer),
 				)
 			}
 			c.ClearDeadObserverMode()
@@ -894,7 +910,7 @@ func (g *Game) handleDisconnect(c *network.Client) {
 
 		if g.getState() == GameStateRunning {
 			disconnectedAt := g.clock.WallNow()
-			if shard := g.shardManager.GetShard(c.Layer); shard != nil {
+			if shard := g.shardManager.GetShard(layer); shard != nil {
 				// Remove client from command queue to clean up rate limiting state
 				shard.PlayerInbox().RemoveClient(c.ID)
 
@@ -1208,7 +1224,7 @@ func isDeadObserverDeadlineExpired(deadlineUnixMs int64, nowUnixMs int64) bool {
 	return deadlineUnixMs > 0 && nowUnixMs >= deadlineUnixMs
 }
 
-func (g *Game) Stop() {
+func (g *Game) Stop() error {
 	g.logger.Info("Stopping game...")
 	g.setState(GameStateStopping)
 	shutdownAt := g.clock.WallNow()
@@ -1227,7 +1243,7 @@ func (g *Game) Stop() {
 	}
 	g.recordShutdownDisconnects(shutdownAt)
 	g.logger.Info("Stopping shardManager")
-	g.shardManager.Stop()
+	shutdownErr := g.shardManager.Stop()
 	g.logger.Info("Stopping entityIDManager")
 	g.entityIDManager.Stop()
 
@@ -1235,6 +1251,7 @@ func (g *Game) Stop() {
 
 	g.setState(GameStateStopped)
 	g.logger.Info("Game stopped")
+	return shutdownErr
 }
 
 func (g *Game) ShardManager() *ShardManager {

@@ -61,7 +61,8 @@ func (f *attackResultFixture) connect(tb testing.TB, id types.EntityID, epoch ui
 	case <-time.After(time.Second):
 		tb.Fatal("missing attack-result client")
 	}
-	client.CharacterID, client.Layer = id, f.shard.layer
+	client.CharacterID = id
+	client.SetLayer(f.shard.layer)
 	client.StreamEpoch.Store(epoch)
 	client.InWorld.Store(true)
 	f.shard.Clients[id] = client
@@ -239,7 +240,7 @@ func TestSendAttackResultSkipsStaleHandlesAndClientSessions(t *testing.T) {
 		func() { observerClient.InWorld.Store(false) },
 		func() { observerClient.StreamEpoch.Store(0) },
 		func() { observerClient.CharacterID = 99 },
-		func() { observerClient.Layer = f.shard.layer + 1 },
+		func() { observerClient.SetLayer(f.shard.layer + 1) },
 	} {
 		invalidate()
 		f.send(actor, 1, 100, nil)
@@ -247,7 +248,8 @@ func TestSendAttackResultSkipsStaleHandlesAndClientSessions(t *testing.T) {
 		require.Empty(t, drainAttackResults(t, observerClient, observerConn))
 		observerClient.InWorld.Store(true)
 		observerClient.StreamEpoch.Store(8)
-		observerClient.CharacterID, observerClient.Layer = 2, f.shard.layer
+		observerClient.CharacterID = 2
+		observerClient.SetLayer(f.shard.layer)
 	}
 	require.True(t, w.Despawn(observer))
 	replacement := w.Spawn(2, nil)

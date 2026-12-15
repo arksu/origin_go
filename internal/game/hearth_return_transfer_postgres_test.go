@@ -19,6 +19,7 @@ import (
 	"origin/internal/game/inventory"
 	gameworld "origin/internal/game/world"
 	"origin/internal/network"
+	netproto "origin/internal/network/proto"
 	"origin/internal/objectdefs"
 	"origin/internal/persistence/repository"
 	"origin/internal/types"
@@ -71,7 +72,8 @@ func newHearthReturnTransferFixture(t *testing.T, sourceLayer int, carrying, lyi
 	home := f.runtime.Index.Snapshot(10).Home
 	addHearthCollisionTestObject(f.shards[0], home.Object.ID, home.X, home.Y, []string{"hearth"})
 	f.client, f.connection = connectPlayerSpawnTestClient(t)
-	f.client.CharacterID, f.client.Layer = 10, sourceLayer
+	f.client.CharacterID = 10
+	f.client.SetLayer(sourceLayer)
 	var err error
 	f.player, err = g.spawnTeleportedPlayerWithRuntime(f.client, f.source, f.character, 200, 200, false, nil, nil)
 	require.NoError(t, err)
@@ -124,6 +126,9 @@ func TestHearthReturnPostgresTransferSuccessAndRollback(t *testing.T) {
 		for _, blocked := range []bool{false, true} {
 			t.Run(fmt.Sprintf("layer_%d_blocked_%t", sourceLayer, blocked), func(t *testing.T) {
 				f := newHearthReturnTransferFixture(t, sourceLayer, true, true)
+				for _, shard := range f.shards {
+					shard.liftService.alerts = shard
+				}
 				req := f.request(t)
 				home := f.runtime.Index.Snapshot(10).Home
 				obstacleX := home.X + 20
@@ -163,6 +168,12 @@ func TestHearthReturnPostgresTransferSuccessAndRollback(t *testing.T) {
 				require.True(t, exists)
 				require.Equal(t, types.EntityID(3000), carry.ObjectEntityID)
 				require.True(t, resultShard.world.Alive(carry.ObjectHandle))
+				readSoundLifecycleEntry(t, f.connection)
+				wireCarry := readSoundLifecyclePacket(t, f.connection, func(msg *netproto.ServerMessage) bool {
+					return msg.GetLiftCarryState() != nil
+				}).GetLiftCarryState()
+				require.True(t, wireCarry.Active)
+				require.EqualValues(t, carry.ObjectEntityID, wireCarry.EntityId)
 				if sourceLayer != resultShard.layer {
 					require.Equal(t, types.InvalidHandle, f.source.world.GetHandleByEntityID(10))
 					require.Equal(t, types.InvalidHandle, f.source.world.GetHandleByEntityID(3000))
@@ -210,7 +221,8 @@ func TestHearthReturnPostgresTransferPreservesFreshCharacter(t *testing.T) {
 				f.source.mu.Lock()
 				ecs.WithComponent(f.source.world, f.player, func(stats *components.EntityStats) { *stats = wantStats })
 				ecs.WithComponent(f.source.world, f.player, func(profile *components.CharacterProfile) { *profile = wantProfile })
-				ecs.WithComponent(f.source.world, f.player, func(position *components.Transform) { position.Direction = math.Pi / 2 })
+				original := components.Transform{X: 200.75, Y: 200.25, Direction: math.Pi / 2}
+				ecs.WithComponent(f.source.world, f.player, func(position *components.Transform) { *position = original })
 				f.source.mu.Unlock()
 				oldRow, err := f.db.Queries().GetCharacter(t.Context(), 10)
 				require.NoError(t, err)
@@ -272,6 +284,13 @@ func TestHearthReturnPostgresTransferPreservesFreshCharacter(t *testing.T) {
 				position, exists := ecs.GetComponent[components.Transform](resultShard.world, player)
 				require.True(t, exists)
 				assert.InDelta(t, math.Pi/2, position.Direction, 1e-12)
+				if rollback {
+					assert.Equal(t, original, position, "rollback must not round the source position")
+					cargo, exists := ecs.GetComponent[components.Transform](resultShard.world, resultShard.world.GetHandleByEntityID(3000))
+					require.True(t, exists)
+					assert.Equal(t, original.X, cargo.X)
+					assert.Equal(t, original.Y, cargo.Y)
+				}
 				// A later ordinary save must not overwrite the fresh checkpoint with
 				// stale state from either the target body or a rollback body.
 				require.NoError(t, f.source.characterSaver.SaveSync(resultShard.world, 10, player))
@@ -304,7 +323,7 @@ func TestHearthReturnPostgresCharacterRefreshFailurePreservesSource(t *testing.T
 	require.Empty(t, snapshot.ParticipantStates)
 	require.Same(t, f.client, f.source.Clients[10])
 	require.True(t, f.client.InWorld.Load())
-	require.Equal(t, 1, f.client.Layer)
+	require.Equal(t, 1, f.client.Layer())
 	require.True(t, f.source.world.Alive(f.player))
 	require.Equal(t, f.player, f.source.world.GetHandleByEntityID(10))
 	currentCarry, exists := ecs.GetComponent[components.LiftCarryState](f.source.world, f.player)
@@ -425,7 +444,7 @@ func TestHearthReturnPostgresCharacterRefreshDeadlinePreservesSource(t *testing.
 	require.GreaterOrEqual(t, time.Since(refreshStarted), 5*time.Second)
 	require.Same(t, f.client, f.source.Clients[10])
 	require.True(t, f.client.InWorld.Load())
-	require.Equal(t, 1, f.client.Layer)
+	require.Equal(t, 1, f.client.Layer())
 	require.True(t, f.source.world.Alive(f.player))
 	require.Equal(t, f.player, f.source.world.GetHandleByEntityID(10))
 	currentCarry, exists := ecs.GetComponent[components.LiftCarryState](f.source.world, f.player)

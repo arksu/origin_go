@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { after, test } from 'node:test'
 import { Container, Sprite, Texture, Ticker } from 'pixi.js'
 import { createPinia, setActivePinia } from 'pinia'
@@ -20,6 +22,22 @@ after(() => chunkCache.destroy())
 const textures = SKULL_SMOKE.frames.map(() => new Texture({ source: Texture.WHITE.source }))
 const tick = () => (fxManager as unknown as { update(ticker: Ticker): void }).update({ deltaMS: 16 } as Ticker)
 const play = (container: Container, fxKey = 'skull_smoke') => fxManager.playWorldFx({ container, fxKey, x: 100, y: 200 })
+
+test('published skull smoke uses all eight transparent frames at game scale', async () => {
+  assert.deepEqual(SKULL_SMOKE.anchor, [48, 120])
+  assert.deepEqual(SKULL_SMOKE.offset, [0, -8])
+  assert.equal(SKULL_SMOKE.frameDurationMs, 250)
+  assert.equal(SKULL_SMOKE.lifetimeMs, 2000)
+  assert.equal(SKULL_SMOKE.loop, false)
+  assert.equal(SKULL_SMOKE.frames.length, 8)
+  for (const [index, path] of SKULL_SMOKE.frames.entries()) {
+    assert.equal(path, `fx/skull_smoke/frame_${index + 1}.png`)
+    const png = await readFile(resolve('public/assets/game', path))
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [96, 128])
+    assert.equal(png[25], 6, 'smoke must retain RGBA transparency')
+  }
+})
 
 test('loading is shared and never queues old events or creates sprites after reset/destroy', async t => {
   let resolve!: (texture: Texture) => void

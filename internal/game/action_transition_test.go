@@ -102,9 +102,9 @@ func TestActionTransitionUsesCurrentConnectionAndEpoch(t *testing.T) {
 			current.CharacterID = 2
 		case "layer":
 			current.CharacterID = 1
-			current.Layer++
+			current.SetLayer(current.Layer() + 1)
 		case "zero epoch":
-			current.Layer = f.shard.layer
+			current.SetLayer(f.shard.layer)
 			current.StreamEpoch.Store(0)
 		}
 		f.shard.mu.Lock()

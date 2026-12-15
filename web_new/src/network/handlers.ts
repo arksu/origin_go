@@ -333,6 +333,7 @@ export function registerMessageHandlers(): void {
     // to avoid the camera being at (0,0) between playerEnterWorld and objectSpawn
     if (entityId === gameStore.playerEntityId) {
       console.log(`[Handlers] Player entity spawned: entityId=${entityId}, pos=(${posX}, ${posY})`)
+      gameStore.updatePlayerPosition(objectData.position)
       gameFacade.setPlayerEntityId(entityId)
       gameFacade.setCamera(posX, posY)
       gameStore.markBootstrapPlayerSpawned()

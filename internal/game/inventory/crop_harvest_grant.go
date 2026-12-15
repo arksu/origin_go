@@ -1,7 +1,6 @@
 package inventory
 
 import (
-	"encoding/json"
 	"math"
 
 	constt "origin/internal/const"
@@ -194,18 +193,13 @@ func (p *PreparedCropGrant) Build(items []components.InvItem) ([]systems.Invento
 		}
 		p.changed = append(p.changed, n)
 	}
-	snapshots := make([]systems.InventorySnapshot, 0, len(p.capture.rootTrees))
-	for index := range p.capture.rootTrees {
-		data := &p.capture.rootTrees[index]
-		root := byRef[ecs.InventoryRefKey{OwnerID: p.recipientID, Kind: constt.InventoryKind(data.Kind), Key: data.Key}]
-		if !root.changed {
-			continue
-		}
-		encoded, err := json.Marshal(data)
+	var snapshots []systems.InventorySnapshot
+	if p.granted != 0 {
+		var err error
+		snapshots, err = p.capture.rootSnapshots()
 		if err != nil {
 			return nil, nil, err
 		}
-		snapshots = append(snapshots, systems.InventorySnapshot{CharacterID: int64(p.recipientID), Kind: int16(data.Kind), InventoryKey: int16(data.Key), Version: data.Version, Data: encoded})
 	}
 	p.built = true
 	return snapshots, overflow, nil
@@ -228,7 +222,9 @@ func (p *PreparedCropGrant) Apply(w *ecs.World) (*GiveItemResult, error) {
 	for _, n := range p.changed {
 		ecs.MutateComponent[components.InventoryContainer](w, n.ref.Handle, func(c *components.InventoryContainer) bool { *c = n.container; return true })
 		container := n.container
-		result.UpdatedContainers = append(result.UpdatedContainers, &ContainerInfo{Handle: n.ref.Handle, Container: &container, Owner: &owner})
+		result.UpdatedContainers = append(result.UpdatedContainers, &ContainerInfo{
+			Handle: n.ref.Handle, Container: &container, Owner: &owner, parentItem: n.parentType,
+		})
 	}
 	for _, definition := range p.discoveries {
 		result.DiscoveryLPGained += p.executor.service.recordDiscoveryOnGive(w, p.recipient, definition)

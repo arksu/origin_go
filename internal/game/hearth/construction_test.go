@@ -265,7 +265,14 @@ func TestConstructionSavedHomeIsReplacedInSameCall(t *testing.T) {
 				f.chunks.chunks[chunk.Coord] = chunk
 				f.runtime.Index = hearth.NewIndex()
 			}
+			var emitted []types.Handle
+			f.runtime.OnLiveReplacement = func(h types.Handle) { emitted = append(emitted, h) }
 			result := f.runtime.CompleteConstruction(&f.ctx, f.finishSite)
+			if source == "live" {
+				require.Equal(t, []types.Handle{handle}, emitted)
+			} else {
+				require.Empty(t, emitted)
+			}
 			require.True(t, result.OK)
 			require.Equal(t, 1, f.reader.reads)
 			require.Equal(t, types.EntityID(1000), f.runtime.Index.Snapshot(1).Home.Object.ID)

@@ -75,7 +75,7 @@ func TestLocalChatRecipientsDisconnectReattachAndLateOldDetach(t *testing.T) {
 	require.Empty(t, chatLifecycleRecipients(shard, 0, 100))
 
 	replacement, replacementConnection := connections.connect(t, 10, 0)
-	replacement.Layer = shard.layer
+	replacement.SetLayer(shard.layer)
 	require.NotEqual(t, oldClient.ID, replacement.ID)
 	require.True(t, game.tryReattachPlayer(replacement, shard, 10, repository.Character{ID: 10}))
 	readSoundLifecycleEntry(t, replacementConnection)

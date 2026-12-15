@@ -81,7 +81,7 @@ func createGiveItemRegistry() *itemdefs.Registry {
 }
 
 func setupGiveItemWorld(
-	t *testing.T,
+	t testing.TB,
 ) (*ecs.World, types.EntityID, types.Handle, types.Handle, types.Handle, types.Handle, types.EntityID) {
 	world, playerID, playerHandle := setupTestWorld(t)
 	rootHandle := createGridContainer(world, playerID, 0, 2, 1)

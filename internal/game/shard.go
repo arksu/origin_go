@@ -64,6 +64,7 @@ type Shard struct {
 	characterSaver *systems.CharacterSaver
 
 	objectCollisionFilter func(types.EntityID, types.Handle) bool
+	spawnCandidates       [placementMaxCandidates]types.Handle
 
 	// Command queues for network/ECS separation
 	playerInbox       *network.PlayerCommandInbox
@@ -165,6 +166,7 @@ func NewShard(layer int, cfg *config.Config, db *persistence.Postgres, entityIDM
 			saver = hearth.NewConstructionSaverDB(db)
 		}
 		runtime := ecs.InitResource(s.world, hearth.NewRuntime(s.world, s.chunkManager, reader, objectFactory, saver, behaviorRegistry, eb, logger))
+		runtime.OnLiveReplacement = s.sendSkullSmoke
 		s.objectCollisionFilter = runtime.IgnoreObjectCollision
 		s.chunkManager.SetActivationPreparer(runtime.PrepareChunkActivation)
 	}
@@ -182,7 +184,8 @@ func NewShard(layer int, cfg *config.Config, db *persistence.Postgres, entityIDM
 	var destructionErr error
 	s.objectDestruction, destructionErr = NewObjectDestructionService(s.world, ObjectDestructionDependencies{
 		Chunks: s.chunkManager, Persister: worldObjectPersistence, IDs: entityIDManager,
-		Items: itemdefs.Global(), WithWorldRead: s.WithWorldRead, Quarantine: s.quarantineDestroyedObject,
+		BehaviorRegistry: behaviorRegistry,
+		Items:            itemdefs.Global(), WithWorldRead: s.WithWorldRead, Quarantine: s.quarantineDestroyedObject,
 		TransformCommitted: s.completeCorpseDecay,
 		SpotStateCommitted: s.applyCommittedSpotState,
 		SkullGranted:       s.skullGranted, SkullRejected: s.skullClaimRejected,
@@ -321,7 +324,7 @@ func NewShard(layer int, cfg *config.Config, db *persistence.Postgres, entityIDM
 	if _, found := definitions.Get(plantCropActionID); found {
 		var err error
 		planting, err = newPlantCropActionHandler(s.world, s.chunkManager, entityIDManager, behaviorRegistry,
-			objectdefs.Global(), itemdefs.Global(), cfg.Game.FarmingQualityVariance, s.SendInventorySnapshots, s)
+			objectdefs.Global(), itemdefs.Global(), cfg.Game.FarmingQualityVariance, s)
 		if err != nil {
 			logger.Fatal("Invalid crop planting configuration", zap.Error(err))
 		}
@@ -515,7 +518,7 @@ func (s *Shard) Update(ts ecs.TimeState) {
 	s.world.AddExternalTiming("ShardTotal", shardDuration)
 }
 
-func (s *Shard) Stop() {
+func (s *Shard) Stop() error {
 	s.mu.Lock()
 	s.state = ShardStateStopping
 	if s.objectDestruction != nil {
@@ -529,7 +532,7 @@ func (s *Shard) Stop() {
 	}
 	s.mu.Unlock()
 	s.drainObjectDestruction()
-	s.drainCropHarvest()
+	harvestErr := s.drainCropHarvest()
 	s.drainSpotSaves()
 	s.mu.Lock()
 	if s.liftService != nil {
@@ -555,6 +558,7 @@ func (s *Shard) Stop() {
 		s.characterSaver.Stop()
 	}
 	s.chunkManager.Stop()
+	return harvestErr
 }
 
 func (s *Shard) spawnPlayerLocked(id types.EntityID, x int, y int, setupFunc func(*ecs.World, types.Handle) error) (types.Handle, error) {
@@ -562,27 +566,36 @@ func (s *Shard) spawnPlayerLocked(id types.EntityID, x int, y int, setupFunc fun
 	if handle == types.InvalidHandle {
 		return types.InvalidHandle, s.playerSpawnCapacityError(ecs.ErrEntityCapacityExhausted)
 	}
+	fail := func(err error) (types.Handle, error) {
+		// Setup indexes all loaded containers, including nested ones, before
+		// combat and logout preparation. Retire only this attempt's links.
+		if owner, ok := ecs.GetComponent[components.InventoryOwner](s.world, handle); ok {
+			refs := ecs.GetResource[ecs.InventoryRefIndex](s.world)
+			for _, link := range owner.Inventories {
+				if current, found := refs.Lookup(link.Kind, link.OwnerID, link.Key); found && current == link.Handle {
+					refs.Remove(link.Kind, link.OwnerID, link.Key)
+					s.world.Despawn(link.Handle)
+				}
+			}
+		}
+		cleanupObserverModeStateForHandle(s.world, handle)
+		s.world.Despawn(handle)
+		return types.InvalidHandle, err
+	}
 	if setupFunc != nil {
 		if err := setupFunc(s.world, handle); err != nil {
 			if errors.Is(err, ecs.ErrEntityCapacityExhausted) {
 				err = s.playerSpawnCapacityError(err)
 			}
-			// Failed setup must never become visible or eligible for character saving.
-			cleanupObserverModeStateForHandle(s.world, handle)
-			s.world.Despawn(handle)
-			return types.InvalidHandle, err
+			return fail(err)
 		}
 	}
 	if err := s.prepareCreatureCombatTarget(handle); err != nil {
-		cleanupObserverModeStateForHandle(s.world, handle)
-		s.world.Despawn(handle)
-		return types.InvalidHandle, err
+		return fail(err)
 	}
 	if s.playerLogout != nil {
 		if err := s.playerLogout.PreparePlayer(handle); err != nil {
-			cleanupObserverModeStateForHandle(s.world, handle)
-			s.world.Despawn(handle)
-			return types.InvalidHandle, err
+			return fail(err)
 		}
 	}
 
@@ -779,8 +792,8 @@ func (s *Shard) trySpawnPlayerWithPolicyLocked(
 	maxTileX := (maxX - 1) / coordPerTile
 	maxTileY := (maxY - 1) / coordPerTile
 
-	chunks := s.chunkManager.GetEntityActiveChunks(entityID)
-	if len(chunks) == 0 {
+	chunk, active := s.chunkManager.GetEntityChunk(entityID)
+	if !active {
 		return types.InvalidHandle, nil
 	}
 
@@ -793,44 +806,13 @@ func (s *Shard) trySpawnPlayerWithPolicyLocked(
 	}
 
 	if !policy.IgnoreObjectCollision {
-		var collisionObjectsFromSpatial []types.Handle
-		for _, chunk := range chunks {
-			spatial := chunk.Spatial()
-			spatial.QueryAABB(minX, minY, maxX, maxY, &collisionObjectsFromSpatial)
-		}
-
-		for _, h := range collisionObjectsFromSpatial {
-			if !s.world.Alive(h) {
-				continue
-			}
-
-			transform, hasTransform := ecs.GetComponent[components.Transform](s.world, h)
-			if !hasTransform {
-				continue
-			}
-
-			collider, hasCollider := ecs.GetComponent[components.Collider](s.world, h)
-			if !hasCollider {
-				continue
-			}
-
-			// Check if collision layers/masks overlap
-			if _const.PlayerLayer&collider.Mask == 0 && collider.Layer&_const.PlayerMask == 0 {
-				// No collision layer overlap, skip this object
-				continue
-			}
-
-			objMinX := int(transform.X - collider.HalfWidth)
-			objMinY := int(transform.Y - collider.HalfHeight)
-			objMaxX := int(transform.X + collider.HalfWidth)
-			objMaxY := int(transform.Y + collider.HalfHeight)
-
-			if !(maxX <= objMinX || minX > objMaxX || maxY <= objMinY || minY > objMaxY) {
-				if s.objectCollisionFilter != nil && s.objectCollisionFilter(entityID, h) {
-					continue
-				}
-				return types.InvalidHandle, nil
-			}
+		player := components.Collider{HalfWidth: float64(halfSize), HalfHeight: float64(halfSize), Layer: _const.PlayerLayer, Mask: _const.PlayerMask}
+		clear := colliderFootprintClear(s.world, player, float64(worldX), float64(worldY), s.spawnCandidates[:0],
+			func(target types.Handle, _ components.Collider) bool {
+				return s.objectCollisionFilter != nil && s.objectCollisionFilter(entityID, target)
+			})
+		if !clear {
+			return types.InvalidHandle, nil
 		}
 	}
 
@@ -838,9 +820,7 @@ func (s *Shard) trySpawnPlayerWithPolicyLocked(
 	if err != nil {
 		return types.InvalidHandle, err
 	}
-	if chunk, ok := s.chunkManager.GetEntityChunk(entityID); ok {
-		chunk.Spatial().AddDynamic(handle, worldX, worldY)
-	}
+	chunk.Spatial().AddDynamic(handle, worldX, worldY)
 	return handle, nil
 }
 
@@ -1633,7 +1613,7 @@ func (s *Shard) sendWorldTransition(entityID types.EntityID, message *netproto.S
 	s.ClientsMu.RLock()
 	defer s.ClientsMu.RUnlock()
 	client := s.Clients[entityID]
-	if client == nil || !client.InWorld.Load() || client.CharacterID != entityID || client.Layer != s.layer {
+	if client == nil || !client.InWorld.Load() || client.CharacterID != entityID || client.Layer() != s.layer {
 		return
 	}
 	epoch := client.StreamEpoch.Load()
@@ -1681,7 +1661,7 @@ func (s *Shard) SendFx(entityID types.EntityID, fx *netproto.S2C_Fx) {
 	s.ClientsMu.RLock()
 	defer s.ClientsMu.RUnlock()
 	client := s.Clients[entityID]
-	if client == nil || !client.InWorld.Load() || client.CharacterID != entityID || client.Layer != s.layer {
+	if client == nil || !client.InWorld.Load() || client.CharacterID != entityID || client.Layer() != s.layer {
 		return
 	}
 

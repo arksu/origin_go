@@ -40,7 +40,7 @@ func (s *Shard) SendCombatTelegraph(actor types.Handle) {
 			continue
 		}
 		client := s.Clients[observerID]
-		if client == nil || !client.InWorld.Load() || client.CharacterID != observerID || client.Layer != s.layer {
+		if client == nil || !client.InWorld.Load() || client.CharacterID != observerID || client.Layer() != s.layer {
 			continue
 		}
 		epoch := client.StreamEpoch.Load()

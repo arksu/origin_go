@@ -25,7 +25,8 @@ func TestHearthLoginPostgresPositionWriteAllowsAttachedPlayerDeath(t *testing.T)
 	// The fixture's collision-only Hearth must also serialize during death cleanup.
 	ecs.AddComponent(surface.world, homeHandle, components.ChunkRef{})
 	client, connection := connectPlayerSpawnTestClient(t)
-	client.CharacterID, client.Layer = 10, 1
+	client.CharacterID = 10
+	client.SetLayer(1)
 	lethal := &hearthReturnLethalUpdate{
 		BaseSystem: ecs.NewBaseSystem("login lethal update", 1), shard: surface, client: client,
 	}
@@ -108,7 +109,7 @@ func TestHearthLoginPostgresPositionWriteAllowsAttachedPlayerDeath(t *testing.T)
 	assert.False(t, ecs.GetResource[ecs.DetachedEntities](surface.world).IsDetached(10), "expired spawn work must not queue the corpse for logout")
 	assert.True(t, client.IsDeadObserverMode(), "the login connection must receive the standard permanent-death observer flow")
 	assert.Same(t, client, surface.Clients[10])
-	assert.Equal(t, 0, client.Layer)
+	assert.Equal(t, 0, client.Layer())
 	assert.Equal(t, types.InvalidHandle, source.world.GetHandleByEntityID(10))
 	f.requireDurableDeath(t, 10)
 	requireHearthReturnDeathPackets(t, &hearthReturnTransferFixture{
@@ -129,7 +130,8 @@ func TestHearthLoginPostgresAttachmentDeathCompletesAfterUnlock(t *testing.T) {
 			homeHandle := f.shards[0].world.GetHandleByEntityID(home.Object.ID)
 			ecs.AddComponent(f.shards[0].world, homeHandle, components.ChunkRef{})
 			client, connection := connectPlayerSpawnTestClient(t)
-			client.CharacterID, client.Layer = 10, 1
+			client.CharacterID = 10
+			client.SetLayer(1)
 			lethal := &hearthReturnLethalUpdate{shard: target, client: client}
 			target.world.AddComponentObserver(components.InventoryOwnerComponentID, func(handle types.Handle) {
 				if id, exists := target.world.GetExternalID(handle); exists && id == 10 {
@@ -154,7 +156,7 @@ func TestHearthLoginPostgresAttachmentDeathCompletesAfterUnlock(t *testing.T) {
 			assert.False(t, ecs.HasComponent[components.EntityHealth](target.world, lethal.observed.handle))
 			assert.True(t, client.IsDeadObserverMode())
 			assert.Same(t, client, target.Clients[10])
-			assert.Equal(t, target.layer, client.Layer)
+			assert.Equal(t, target.layer, client.Layer())
 			f.requireDurableDeath(t, 10)
 			requireHearthReturnDeathPackets(t, &hearthReturnTransferFixture{
 				hearthTerminalGameFixture: f, client: client, connection: connection,

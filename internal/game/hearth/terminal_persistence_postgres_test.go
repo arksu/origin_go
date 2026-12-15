@@ -70,7 +70,7 @@ func TestTerminalSaverPostgresConversionAndRemovalSurviveRestart(t *testing.T) {
 	_, owned := restarted.Index.Owner(key)
 	require.False(t, owned)
 	chunk := loadHearthRestorationPostgresChunk(t, q)
-	require.NoError(t, restarted.PrepareChunkActivation(chunk))
+	require.NoError(t, restarted.PrepareChunkActivation(chunk, chunk.GetRawObjects()))
 	require.Equal(t, campfire.DefID, chunk.GetRawObjectByID(key.ID).TypeID)
 }
 

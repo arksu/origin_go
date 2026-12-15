@@ -22,6 +22,11 @@ type Behavior interface {
 	Key() string
 }
 
+// RemovalPolicy can veto generic destruction independently of damage immunity.
+type RemovalPolicy interface {
+	AllowsRemoval() bool
+}
+
 // TreeBehaviorConfig contains tree-specific validated behavior config data.
 type TreeBehaviorConfig struct {
 	Priority int               `json:"priority,omitempty"`

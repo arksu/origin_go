@@ -21,7 +21,11 @@ The client SHALL render a rising, drifting continuous particle smoke effect atta
 ## ADDED Requirements
 
 ### Requirement: Shared skull smoke renders once at the event position
-The client SHALL render the reusable `skull_smoke` effect once at the authoritative world position of a permanent character death or an active hearth's conversion to an ordinary unlit campfire. Owner death and replacement by a newly completed hearth SHALL use the same effect. Rendering SHALL NOT require the source object view to survive the transition.
+The client SHALL render `skull_smoke` once at the authoritative position of a permanent character death or a saved live Hearth conversion to an unlit campfire on replacement or owner death. Playback SHALL be independent of the source view.
+
+#### Scenario: Silent conversion
+- **WHEN** REST deletion, raw conversion or orphan repair leaves an unlit campfire
+- **THEN** the server SHALL NOT emit skull smoke for that conversion
 
 #### Scenario: Permanent character death emits smoke at the character
 - **WHEN** a character permanently dies and the client receives the accepted death effect event
@@ -40,10 +44,10 @@ The client SHALL render the reusable `skull_smoke` effect once at the authoritat
 - **THEN** the effect SHALL retain its event position and remaining lifetime without restarting
 
 ### Requirement: Transient world effects reach current observers without replay
-The server SHALL send one skull-smoke event to the current observers of a runtime death or Hearth conversion, using the event position and each recipient's world-entry epoch. The client SHALL accept known effects with finite positions only for its current entry. Later visibility, loading, rebuilding, or reconnecting SHALL NOT replay the event. No application-level effect retransmission or durable history SHALL be required.
+The server SHALL send one event per permanent death or saved live conversion on replacement or owner death, using the event position and each current observer's world-entry epoch. The client SHALL accept only known effects with finite positions for its current entry. Later visibility, loading, rebuilding or reconnecting SHALL NOT replay the event. No retransmission or durable history SHALL be required.
 
 #### Scenario: Current observers receive the event
-- **WHEN** a visible character permanently dies or a visible active hearth is converted
+- **WHEN** a visible character permanently dies or a visible active hearth is converted and saved on replacement or owner death
 - **THEN** all players who can see that source at the event time SHALL receive its skull-smoke event
 - **AND** players who cannot see that source SHALL NOT receive it merely because they own the hearth or are nearby on another world layer
 

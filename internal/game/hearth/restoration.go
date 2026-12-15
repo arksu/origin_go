@@ -17,19 +17,18 @@ import (
 
 // PrepareChunkActivation resolves saved ownership before any raw object becomes
 // visible. The caller holds the surface shard lock and this chunk's I/O gate.
-func (r *Runtime) PrepareChunkActivation(chunk *core.Chunk) error {
-	if err := r.prepareChunkActivation(chunk); err != nil {
+func (r *Runtime) PrepareChunkActivation(chunk *core.Chunk, rawObjects []*repository.Object) error {
+	if err := r.prepareChunkActivation(chunk, rawObjects); err != nil {
 		r.logger.Fatal("hearth chunk preparation failed", zap.Error(err))
 		return err
 	}
 	return nil
 }
 
-func (r *Runtime) prepareChunkActivation(chunk *core.Chunk) error {
+func (r *Runtime) prepareChunkActivation(chunk *core.Chunk, rawObjects []*repository.Object) error {
 	if chunk == nil || r.w == nil || r.w.Layer != SurfaceLayer || chunk.Layer != SurfaceLayer || r.Index == nil {
 		return fmt.Errorf("invalid hearth activation dependencies")
 	}
-	_, rawObjects := chunk.GetRawActivationObjects()
 	if len(rawObjects) == 0 {
 		return nil
 	}
