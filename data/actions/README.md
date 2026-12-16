@@ -10,7 +10,7 @@ For existing noncombat actions, cooldown begins only after successful completion
 
 `plow_tile` has a 20-tick execution, lasting two seconds at the default 10 Hz. Its configured cooldown starts after successful completion and runs for the full duration.
 
-Cooldown timestamps are saved with character snapshots and continue expiring offline. Apply `migrations/20261003_action_cooldowns.sql` to existing databases before deploying the server; fresh databases use `migrations/schema.sql`. The migration defaults to the `origin` schema; adapt that qualifier for installations using a different configured schema. Normal save/logout/shutdown guarantees apply, without a synchronous database write for every action.
+Cooldown timestamps are saved with character snapshots and continue expiring offline. The server applies [the cooldown migration](../../migrations/000002_action_cooldowns.up.sql) in the configured schema at startup. Normal save/logout/shutdown guarantees apply, without a synchronous database write for every action.
 
 The client receives cooldown duration in the catalog and current deadlines in action state snapshots. Every UI icon uses `ActionIcon` and `useActionPresentation`; no action-specific client timer is needed.
 

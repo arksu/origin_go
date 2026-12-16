@@ -433,7 +433,7 @@ was unset. The final verification below includes PostgreSQL, restart and live br
 - Strict OpenSpec validation and `git diff --check` passed. The change has
   no remaining tasks. Deployment is separate from these local checks.
 - Start with a clean database and world using the current schema, including
-  `20261012_character_hearth.sql` and `20261017_character_last_ping.sql`.
+  `000007_character_hearth.up.sql` and `000008_character_last_ping.up.sql`.
   Deploy the matching server, catalogs and client together. There is no automatic
   database clearing, backfill or entry-time home creation. Independent ordinary
   checkpoints can lose recent progress on a crash. Duplicate live bodies, lost

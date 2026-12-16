@@ -3,9 +3,6 @@ package systems
 import (
 	"context"
 	"math"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,8 +11,8 @@ import (
 	"origin/internal/persistence"
 	"origin/internal/persistence/repository"
 	"origin/internal/types"
+	"origin/migrations"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -33,12 +30,9 @@ func applyFractionalCharacterHealthMigration(t *testing.T, db *persistence.Postg
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	var schema string
-	require.NoError(t, db.Pool().QueryRow(ctx, "SELECT current_schema()").Scan(&schema))
-	migration, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "20261007_fractional_character_health.sql"))
+	migration, err := migrations.FS.ReadFile("000004_fractional_character_health.up.sql")
 	require.NoError(t, err)
-	statement := strings.ReplaceAll(string(migration), "origin.character", pgx.Identifier{schema, "character"}.Sanitize())
-	_, err = db.Pool().Exec(ctx, statement)
+	_, err = db.Pool().Exec(ctx, string(migration))
 	require.NoError(t, err)
 }
 

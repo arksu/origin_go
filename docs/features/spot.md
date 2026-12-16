@@ -49,7 +49,7 @@
 
 ## Хранение
 
-DDL находится в [миграции](../../migrations/20261010_spots.sql) и
+DDL находится в [миграции](../../migrations/000006_spots.up.sql) и
 [`schema.sql`](../../migrations/schema.sql). Единственная таблица `origin.spot` содержит:
 
 | Поля | Назначение |

@@ -175,9 +175,9 @@ enforce the allocation contract.
 
 ## Development deployment
 
-Use a fresh or explicitly reset development database. Apply
-`20261007_fractional_object_health.sql` with the server stopped, then start the
-updated binary. The migration is transactional, uses explicit `USING`, has a
+Use a fresh or explicitly reset development database. Stop the previous server
+before starting the updated binary. It applies `000005_fractional_object_health.up.sql`
+at startup. The migration is transactional, uses explicit `USING`, has a
 five-second lock timeout and can be applied again without rounding fractional
 values. It does not backfill NULL from definitions. No automatic data reset,
 integer rollback or mixed old/new binary deployment is provided.

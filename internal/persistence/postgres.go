@@ -21,12 +21,7 @@ type Postgres struct {
 }
 
 func NewPostgres(ctx context.Context, cfg *config.DatabaseConfig, logger *zap.Logger) (*Postgres, error) {
-	connStr := fmt.Sprintf(
-		"postgres://%s:%s@%s:%d/%s?search_path=%s",
-		cfg.User, cfg.Password, cfg.Host, cfg.Port, cfg.Database, cfg.Schema,
-	)
-
-	poolCfg, err := pgxpool.ParseConfig(connStr)
+	poolCfg, err := pgxpool.ParseConfig(cfg.DSN())
 	if err != nil {
 		return nil, fmt.Errorf("parse pool config: %w", err)
 	}

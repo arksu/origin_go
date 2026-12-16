@@ -3,7 +3,7 @@ BEGIN;
 
 SET LOCAL lock_timeout = '5s';
 
-CREATE TABLE origin.spot
+CREATE TABLE IF NOT EXISTS spot
 (
 	id                   BIGSERIAL PRIMARY KEY,
 

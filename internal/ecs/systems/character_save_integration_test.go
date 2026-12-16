@@ -15,6 +15,7 @@ import (
 	"origin/internal/ecs/components"
 	"origin/internal/persistence"
 	"origin/internal/types"
+	"origin/migrations"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -102,15 +103,12 @@ func requireCharacterSavePostgresState(t *testing.T, db *persistence.Postgres, i
 func TestCharacterSaverPostgresLyingMigrationAndEverySavePath(t *testing.T) {
 	db := newCharacterSavePostgres(t)
 	ctx := context.Background()
-	var schema string
-	require.NoError(t, db.Pool().QueryRow(ctx, "SELECT current_schema()").Scan(&schema))
 	_, err := db.Pool().Exec(ctx, "ALTER TABLE character DROP COLUMN is_lying")
 	require.NoError(t, err)
-	migration, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "20261004_player_lying.sql"))
+	migration, err := migrations.FS.ReadFile("000003_player_lying.up.sql")
 	require.NoError(t, err)
-	migrationSQL := strings.ReplaceAll(string(migration), "origin.character", pgx.Identifier{schema, "character"}.Sanitize())
 	for range 2 {
-		_, err = db.Pool().Exec(ctx, migrationSQL)
+		_, err = db.Pool().Exec(ctx, string(migration))
 		require.NoError(t, err)
 	}
 	loaded, err := db.Queries().GetCharacter(ctx, 11)
@@ -252,11 +250,10 @@ func TestCharacterSaverPostgresCooldownRoundTripAndMigration(t *testing.T) {
 	// Exercise the additive migration on this test's isolated, disposable schema.
 	_, err := db.Pool().Exec(ctx, `ALTER TABLE character DROP COLUMN action_cooldowns`)
 	require.NoError(t, err)
-	migration, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "20261003_action_cooldowns.sql"))
+	migration, err := migrations.FS.ReadFile("000002_action_cooldowns.up.sql")
 	require.NoError(t, err)
-	statement := strings.ReplaceAll(string(migration), "origin.character", "character")
 	for range 2 {
-		_, err = db.Pool().Exec(ctx, statement)
+		_, err = db.Pool().Exec(ctx, string(migration))
 		require.NoError(t, err)
 	}
 	character, err := db.Queries().GetCharacter(ctx, 11)

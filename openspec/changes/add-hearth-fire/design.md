@@ -164,7 +164,7 @@ Preload through existing asset loading, bound concurrent one-shot effects, and u
 
 ## Migration Plan
 
-1. Prepare a clean database and world with the current schema, including `20261012_character_hearth.sql` for ownership and `20261017_character_last_ping.sql` for activity. The game does not clear existing data or backfill homes.
+1. Prepare a clean database and world with the current schema, including `000007_character_hearth.up.sql` for ownership and `000008_character_last_ping.up.sql` for activity. The game does not clear existing data or backfill homes.
 2. Deploy matching catalogs, server and client with the existing generated queries and protocol. The text window uses `S2C_CustomWindow` and `S2C_CustomWindowClosed`. World effects preserve the key and position and add `S2C_Fx.stream_epoch` in field 3.
 3. Verify no-home entry, two-branch construction, replacement, return, post-KO recovery, terminal conversion and restart against the deployed schema. See `tasks.md` for local evidence.
 4. Rollback of a populated world requires a compatible backup or explicit cleanup. Dropping the table under a running writer is unsupported.

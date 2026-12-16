@@ -188,7 +188,7 @@ Errors total: 0
 
 ## Требования
 
-- PostgreSQL с базой данных Origin
+- PostgreSQL 18.1 или новее с базой данных Origin
 - Запущенный игровой сервер
 - Go 1.19+
 

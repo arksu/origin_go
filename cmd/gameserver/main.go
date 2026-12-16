@@ -29,6 +29,7 @@ import (
 	"origin/internal/game/world"
 	"origin/internal/itemdefs"
 	"origin/internal/metrics"
+	migratelib "origin/internal/migrate"
 	"origin/internal/objectdefs"
 	"origin/internal/persistence"
 	"origin/internal/restapi"
@@ -122,6 +123,19 @@ func run() int {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	dsn := cfg.Database.DSN()
+	if err := migratelib.Apply(dsn, cfg.Database.Schema); err != nil {
+		logger.Fatal("Failed to apply database migrations", zap.Error(err))
+	}
+	version, dirty, err := migratelib.Version(dsn, cfg.Database.Schema)
+	if err != nil {
+		logger.Fatal("Failed to read database migration version", zap.Error(err))
+	}
+	if dirty {
+		logger.Fatal("Database migration is dirty", zap.Uint("version", version))
+	}
+	logger.Info("Database migrations applied", zap.Uint("version", version), zap.Bool("dirty", dirty))
 
 	db, err := persistence.NewPostgres(ctx, &cfg.Database, logger)
 	if err != nil {

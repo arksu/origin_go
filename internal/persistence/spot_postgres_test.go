@@ -2,15 +2,14 @@ package persistence_test
 
 import (
 	"context"
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	_const "origin/internal/const"
 	"origin/internal/persistence"
 	"origin/internal/persistence/repository"
 	"origin/internal/persistence/testutil"
+	"origin/migrations"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
@@ -23,10 +22,9 @@ func newSpotPostgres(t *testing.T, useMigration bool) *persistence.Postgres {
 		ctx := context.Background()
 		_, err := db.Pool().Exec(ctx, "DROP TABLE spot")
 		require.NoError(t, err)
-		migration, err := os.ReadFile(filepath.Join("..", "..", "migrations", "20261010_spots.sql"))
+		migration, err := migrations.FS.ReadFile("000006_spots.up.sql")
 		require.NoError(t, err)
-		// The fixture has its own search_path and must never touch origin.
-		_, err = db.Pool().Exec(ctx, strings.ReplaceAll(string(migration), "origin.spot", "spot"))
+		_, err = db.Pool().Exec(ctx, string(migration))
 		require.NoError(t, err)
 	}
 	return db

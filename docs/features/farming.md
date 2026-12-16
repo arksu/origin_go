@@ -87,7 +87,7 @@ Vegetables are ordinary items without food/FEP behavior. Final artwork, cooking,
 skills, seasons, watering, fertilizer, hives, trellises and batch work are deferred.
 
 World-object quality uses checked BIGINT storage so uint32 Q is not truncated to
-32767 on save. Apply `20261030_object_quality_uint32.sql` before the new server.
+32767 on save. The server applies `000009_object_quality_uint32.up.sql` at startup.
 Runtime/protobuf types remain uint32; old portable snapshot version 1 remains
 readable. Spot peak-quality storage is unchanged.
 

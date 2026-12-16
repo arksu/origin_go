@@ -254,7 +254,7 @@ CREATE INDEX idx_chat_whisper ON chat (channel, sender_id, receiver_id, created_
 CREATE INDEX idx_chat_sender ON chat (channel, sender_id, created_at DESC);
 CREATE INDEX idx_chat_region ON chat (channel, region, created_at DESC);
 
--- GUILD SITE ----------------------------------------------------------
+-- BUILD SITE ----------------------------------------------------------
 
 CREATE TABLE if not exists build_site
 (

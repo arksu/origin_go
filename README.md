@@ -26,7 +26,7 @@ Project components:
 
 ## Tech Stack
 
-- **Backend:** Go 1.25.5, PostgreSQL, Redis, Protobuf, sqlc
+- **Backend:** Go 1.25.5, PostgreSQL 18.1+, Redis, Protobuf, sqlc
 - **Architecture:** ECS + shard-based world simulation + event bus
 - **Frontend:** Vue 3 + TypeScript + PixiJS (in `web_new` and `web_editor_terrain`)
 
@@ -50,7 +50,8 @@ Project components:
 - `protoc` (CI uses `23.x`)
 - `protoc-gen-go`
 - `sqlc`
-- PostgreSQL (or `docker compose` service)
+- **PostgreSQL 18.1 or later** is required for the server, database tools, and
+  integration tests. Docker Compose provides PostgreSQL 18.1.
 - Redis (or `docker compose` service)
 
 Install codegen tools:
@@ -70,25 +71,37 @@ This is the fastest way to get the backend running locally.
 docker compose up -d
 ```
 
-2. Apply schema (first run):
+2. Once PostgreSQL is ready, run the game server from the repository root.
+   The defaults match Docker Compose (`origin` on `localhost:5430`).
 
 ```bash
-psql postgresql://db:db@localhost:5430/db -f migrations/schema.sql
-```
-
-3. Build and run:
-
-```bash
-make build
 make run
 ```
 
-4. If you use docker-compose defaults, set DB env variables:
+### Database migrations
+
+The database must already exist on **PostgreSQL 18.1 or later**.
+`gameserver` creates the configured schema (`DATABASE_SCHEMA`, default `origin`)
+and applies pending embedded up migrations before opening the game connection
+pool. The role needs permission to create the schema if missing and to run
+the pending DDL. Each schema tracks its own
+version and dirty flag in `schema_migrations`. Restarts with no pending SQL
+leave that record unchanged.
+
+Stop the previous server after its final save before upgrading. The first
+tracked startup also supports databases initialized with the existing
+`schema.sql` and the earlier manual migrations. No manual version assignment
+is needed. A migration failure stops startup. If the version is dirty, check
+the failed SQL and repair the database and version together before restarting.
+The server never forces a version or runs down migrations.
+
+For a schema change, add the next numbered `migrations/NNNNNN_name.up.sql`
+using unqualified table names. Keep released migrations immutable. Update
+`migrations/schema.sql` for sqlc and test fixtures, run `make sqlc`, and rebuild
+the server. To test against a disposable PostgreSQL 18.1+ database, run
 
 ```bash
-export DATABASE_USER=db
-export DATABASE_PASSWORD=db
-export DATABASE_DATABASE=db
+ORIGIN_MIGRATE_TEST_DSN='postgres://user:password@localhost/testdb' go test ./internal/migrate
 ```
 
 ## Quick Start (Web Client)

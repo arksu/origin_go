@@ -4,9 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"math"
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"origin/internal/core"
@@ -16,6 +14,7 @@ import (
 	"origin/internal/persistence/repository"
 	"origin/internal/persistence/testutil"
 	"origin/internal/types"
+	"origin/migrations"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
@@ -77,11 +76,10 @@ func TestObjectHealthPostgresRoundtripCheckAndMigration(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, missing.Hp.Valid, "loading default HP must not backfill the database")
 
-	migration, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "20261007_fractional_object_health.sql"))
+	migration, err := migrations.FS.ReadFile("000005_fractional_object_health.up.sql")
 	require.NoError(t, err)
-	migrationSQL := strings.ReplaceAll(string(migration), "origin.object", "object")
 	for range 2 {
-		_, err = db.Pool().Exec(ctx, migrationSQL)
+		_, err = db.Pool().Exec(ctx, string(migration))
 		require.NoError(t, err)
 	}
 	loaded, err := db.Queries().GetObjectByID(ctx, 9910)

@@ -4,14 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"origin/internal/persistence"
 	"origin/internal/persistence/repository"
 	"origin/internal/persistence/testutil"
+	"origin/migrations"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
@@ -27,10 +26,9 @@ func newHearthPostgres(t *testing.T, useMigration bool) *persistence.Postgres {
 		ctx := context.Background()
 		_, err := db.Pool().Exec(ctx, "DROP TABLE character_hearth")
 		require.NoError(t, err)
-		migration, err := os.ReadFile(filepath.Join(root, "migrations", "20261012_character_hearth.sql"))
+		migration, err := migrations.FS.ReadFile("000007_character_hearth.up.sql")
 		require.NoError(t, err)
-		// Only use the test schema selected by the fixture's search_path.
-		_, err = db.Pool().Exec(ctx, strings.ReplaceAll(string(migration), "origin.", ""))
+		_, err = db.Pool().Exec(ctx, string(migration))
 		require.NoError(t, err)
 	}
 	return db

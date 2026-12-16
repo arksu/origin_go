@@ -3,13 +3,12 @@ package persistence_test
 import (
 	"context"
 	"math"
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"origin/internal/persistence/repository"
 	"origin/internal/persistence/testutil"
+	"origin/migrations"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
@@ -36,10 +35,10 @@ func TestObjectQualityPostgresSchemaAndMigration(t *testing.T) {
 						ID: int64(region), TypeID: 1, Region: region, Quality: quality,
 					}))
 				}
-				migration, err := os.ReadFile(filepath.Join("..", "..", "migrations", "20261030_object_quality_uint32.sql"))
+				migration, err := migrations.FS.ReadFile("000009_object_quality_uint32.up.sql")
 				require.NoError(t, err)
 				for range 2 {
-					_, err = db.Pool().Exec(ctx, strings.ReplaceAll(string(migration), "origin.object", "object"))
+					_, err = db.Pool().Exec(ctx, string(migration))
 					require.NoError(t, err)
 				}
 				for region, quality := range map[int]int64{1: 0, 2: 32767} {

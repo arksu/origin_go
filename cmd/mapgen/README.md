@@ -1,6 +1,7 @@
 # cmd/mapgen — как устроен генератор мира
 
-Офлайн-утилита: генерирует весь мир (тайлы + деревья/валуны + ресурсные споты) и заливает в Postgres.
+Утилита генерирует весь мир (тайлы, деревья, валуны и ресурсные споты).
+Для записи мира в БД требуется PostgreSQL 18.1 или новее.
 В рантайме сервер ничего не генерирует. Исследование H&H-первоисточников и философия —
 в [docs/features/mapgen.md](../../docs/features/mapgen.md).
 
@@ -47,9 +48,10 @@ objects, and `last_used_id` have been saved. Configure it separately:
 go run ./cmd/mapgen -gen-config etc/mapgen/presets/hnh.yaml -spots-config etc/mapgen/spots.yaml
 ```
 
-Apply [the spot migration](../../migrations/20261010_spots.sql) to an existing
-database before running mapgen. A fresh database uses `migrations/schema.sql`.
-The migration creates an empty table; spots are populated by full map generation.
+Before running mapgen, let the game server apply the
+[database migrations](../../README.md#database-migrations) and stop it.
+The [spot migration](../../migrations/000006_spots.up.sql) creates an empty
+table. Full map generation populates it.
 
 The default spot config declares five types: `www`, `clay`, `soil`, `sand`, and
 `water`. Each 512-tile district gets at most one spot per type, with a 64-tile

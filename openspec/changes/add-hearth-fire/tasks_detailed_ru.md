@@ -98,7 +98,7 @@ registry и lifecycle hooks. Если они уже решают задачу, �
 ### 1.1. Таблица действующей связи
 
 **Что сделаю.** Добавлю одну ещё не развёрнутую миграцию
-`migrations/20261012_character_hearth.sql` и ту же структуру в
+`migrations/000007_character_hearth.up.sql` и ту же структуру в
 `migrations/schema.sql`. В `character_hearth` будут только `character_id`,
 `object_region`, `object_id`. PK по персонажу даёт максимум один сохранённый
 дом; UNIQUE по объекту запрещает двух сохранённых владельцев; составной FK

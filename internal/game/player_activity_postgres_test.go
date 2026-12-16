@@ -4,9 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +11,7 @@ import (
 	netproto "origin/internal/network/proto"
 	"origin/internal/persistence/repository"
 	"origin/internal/timeutil"
+	"origin/migrations"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -126,10 +124,10 @@ func TestPlayerActivityPostgresMigrationPreservesExistingTotals(t *testing.T) {
 	f.addCharacter(t, 10, 0)
 	_, err := f.db.Pool().Exec(t.Context(), "UPDATE character SET online_time=123 WHERE id=10; ALTER TABLE character DROP COLUMN last_ping_at")
 	require.NoError(t, err)
-	source, err := os.ReadFile(filepath.Join("..", "..", "migrations", "20261017_character_last_ping.sql"))
+	source, err := migrations.FS.ReadFile("000008_character_last_ping.up.sql")
 	require.NoError(t, err)
 	for range 2 { // Deployment migration is safe to rerun.
-		_, err = f.db.Pool().Exec(t.Context(), strings.ReplaceAll(string(source), "origin.", ""))
+		_, err = f.db.Pool().Exec(t.Context(), string(source))
 		require.NoError(t, err)
 	}
 	row, err := f.db.Queries().GetCharacter(t.Context(), 10)
