@@ -50,8 +50,8 @@ go run ./cmd/mapgen -gen-config etc/mapgen/presets/hnh.yaml -spots-config etc/ma
 
 Before running mapgen, let the game server apply the
 [database migrations](../../README.md#database-migrations) and stop it.
-The [spot migration](../../migrations/000006_spots.up.sql) creates an empty
-table. Full map generation populates it.
+The [initial schema](../../migrations/000001_initial.up.sql) creates an empty
+`spot` table. Full map generation populates it.
 
 The default spot config declares five types: `www`, `clay`, `soil`, `sand`, and
 `water`. Each 512-tile district gets at most one spot per type, with a 64-tile

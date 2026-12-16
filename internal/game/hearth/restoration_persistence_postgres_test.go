@@ -34,7 +34,7 @@ func loadHearthRestorationPostgresChunk(t *testing.T, q *repository.Queries) *co
 }
 
 func TestHearthRestorationPostgresNormalizesBatchAndSurvivesRestart(t *testing.T) {
-	db := newHearthPostgres(t, false)
+	db := newHearthPostgres(t)
 	f := newConstructionFixture(t)
 	campfire, found := objectdefs.Global().GetByKey("campfire")
 	require.True(t, found)
@@ -144,7 +144,7 @@ func TestHearthRestorationPostgresNormalizesBatchAndSurvivesRestart(t *testing.T
 }
 
 func TestHearthRestorationPostgresOrphanBatchRollsBackOnLaterFailure(t *testing.T) {
-	db := newHearthPostgres(t, false)
+	db := newHearthPostgres(t)
 	newConstructionFixture(t)
 	campfire, found := objectdefs.Global().GetByKey("campfire")
 	require.True(t, found)

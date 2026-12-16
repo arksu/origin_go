@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -113,7 +112,7 @@ func uniformTerrain(width, height int, tile byte) *TerrainPrecompute {
 
 func wildWeedPostgresGenerator(t *testing.T, terrain *TerrainPrecompute) (*MapGenerator, *persistence.Postgres) {
 	t.Helper()
-	db := testutil.NewPostgres(t, "ORIGIN_SPOTS_TEST_DSN", filepath.Join("..", "..", "migrations", "schema.sql"))
+	db := testutil.NewPostgres(t, "ORIGIN_SPOTS_TEST_DSN")
 	generator := &MapGenerator{
 		db: db, chunkSize: _const.ChunkSize, coordPerTile: _const.CoordPerTile,
 		region: 1, terrain: terrain, seed: 42,

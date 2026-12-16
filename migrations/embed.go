@@ -3,7 +3,7 @@ package migrations
 
 import "embed"
 
-// FS excludes the current schema.sql snapshot used by sqlc and test fixtures.
+// FS contains the same up migrations that sqlc reads at build time.
 //
 //go:embed *.up.sql
 var FS embed.FS

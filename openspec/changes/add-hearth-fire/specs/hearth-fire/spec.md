@@ -321,7 +321,8 @@ Any player MAY inspect an active Hearth. RMB SHALL select its single `open` acti
 - **THEN** the server SHALL copy the finisher's appearance name or `character.name` from the existing ownership queries, preserving known runtime metadata
 - **AND** login and existing single and batched ownership reads SHALL hydrate `character.last_ping_at` without replacing newer received pings
 - **AND** the mutex-protected character index SHALL retain pings separately from homes through construction, replacement, reconnect and cross-layer play
-- **AND** receiving a ping SHALL require no ECS access or shard lock and the activity migration SHALL add `last_ping_at` without further protocol or renderer changes
+- **AND** receiving a ping SHALL require no ECS access or shard lock
+- **AND** the initial schema SHALL include nullable `character.last_ping_at` without further protocol or renderer changes
 
 #### Scenario: Display elapsed time since a received ping
 - **WHEN** a window opens

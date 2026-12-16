@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -153,7 +152,7 @@ func TestDeleteCharacterWaitsForCallbackAfterRequestCancellation(t *testing.T) {
 }
 
 func TestDeleteCharacterPostgresUsesAuthenticatedAccount(t *testing.T) {
-	db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN", filepath.Join("..", "..", "migrations", "schema.sql"))
+	db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN")
 	var accountID int64
 	require.NoError(t, db.Pool().QueryRow(context.Background(), `
 		INSERT INTO account (login, password_hash, token) VALUES ('delete-test', 'test', 'delete-token') RETURNING id

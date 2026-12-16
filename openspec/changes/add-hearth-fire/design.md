@@ -55,20 +55,10 @@ Construction and login share `Runtime.LoadHome`. Section 4 covers hydration and 
 
 ### 3. Save current state, not a history of operations
 
-Keep the simple active-only unpartitioned table:
-
-```sql
-CREATE TABLE origin.character_hearth
-(
-	character_id BIGINT PRIMARY KEY
-		REFERENCES origin.character (id) ON DELETE RESTRICT,
-	object_region INT NOT NULL,
-	object_id BIGINT NOT NULL,
-	CONSTRAINT character_hearth_object_unique UNIQUE (object_region, object_id),
-	CONSTRAINT character_hearth_object_fk FOREIGN KEY (object_region, object_id)
-		REFERENCES origin.object (region, id) ON DELETE RESTRICT
-);
-```
+The [initial migration](../../../migrations/000001_initial.up.sql) defines
+`character_hearth` as an unpartitioned table of active associations. Its
+primary key is `character_id`, and `(object_region, object_id)` is unique.
+Both foreign keys use `ON DELETE RESTRICT`.
 
 The keys enforce one saved home per character and one saved owner per object. Coordinates/type/state remain in `object`; Hearth ownership does not use `object.owner_id` or object JSON. There is no first-entry marker, finisher table, pending operation table or cooldown column.
 
@@ -164,7 +154,7 @@ Preload through existing asset loading, bound concurrent one-shot effects, and u
 
 ## Migration Plan
 
-1. Prepare a clean database and world with the current schema, including `000007_character_hearth.up.sql` for ownership and `000008_character_last_ping.up.sql` for activity. The game does not clear existing data or backfill homes.
+1. Prepare a clean database and world with the current schema, including `character_hearth` for ownership and `character.last_ping_at` for activity. The game does not clear existing data or backfill homes.
 2. Deploy matching catalogs, server and client with the existing generated queries and protocol. The text window uses `S2C_CustomWindow` and `S2C_CustomWindowClosed`. World effects preserve the key and position and add `S2C_Fx.stream_epoch` in field 3.
 3. Verify no-home entry, two-branch construction, replacement, return, post-KO recovery, terminal conversion and restart against the deployed schema. See `tasks.md` for local evidence.
 4. Rollback of a populated world requires a compatible backup or explicit cleanup. Dropping the table under a running writer is unsupported.

@@ -18,7 +18,7 @@ import (
 )
 
 func TestTerminalSaverPostgresConversionAndRemovalSurviveRestart(t *testing.T) {
-	db := newHearthPostgres(t, false)
+	db := newHearthPostgres(t)
 	newConstructionFixture(t)
 	campfire, found := objectdefs.Global().GetByKey("campfire")
 	require.True(t, found)
@@ -75,7 +75,7 @@ func TestTerminalSaverPostgresConversionAndRemovalSurviveRestart(t *testing.T) {
 }
 
 func TestTerminalSaverPostgresRemovalFailureRollsBackConversion(t *testing.T) {
-	db := newHearthPostgres(t, false)
+	db := newHearthPostgres(t)
 	ctx := context.Background()
 	q := db.Queries()
 	insertHearthCharacter(t, db, 1)
@@ -113,7 +113,7 @@ func TestTerminalSaverPostgresRemovalFailureRollsBackConversion(t *testing.T) {
 }
 
 func TestTerminalSaverPostgresCleanupDoesNotReviveDeletedSource(t *testing.T) {
-	db := newHearthPostgres(t, false)
+	db := newHearthPostgres(t)
 	ctx := context.Background()
 	q := db.Queries()
 	insertHearthCharacter(t, db, 1)

@@ -70,7 +70,7 @@
 | Идол/баннер как строения с поведением | `data/objects/*.jsonc`, `ObjectDef.Behaviors`, behavior registry (`internal/game/behaviors/registry.go`), валидация footprint в `build_service.go`/`build_behavior.go` |
 | Daily drain + catch-up | `ecs.ScheduleBehaviorTick` + `ScheduledTickBehavior` + persisted next-tick (образцы: `tree_behavior.go:963`, `burner_behavior.go:311`, `burner_exhaustion.go:166`) |
 | Чек прав в интеракциях | `ContextActionService.ComputeActions/ValidateAction/ExecuteAction`; `ActionService` (targeted); `build_service.go` — размещение |
-| Деревня/членство в БД | sqlc, `migrations/schema.sql` (append + `sqlc generate`); `object.owner_id` зарезервирован и пустует |
+| Деревня/членство в БД | новая миграция `migrations/NNNNNN_name.up.sql` и `make sqlc`. `object.owner_id` зарезервирован и пустует |
 | Окно деревни (снапшот) | паттерн `S2C_CraftList`/`S2C_BuildState` full-snapshot; свободные теги: **S2C 49, C2S 28** |
 | Границы клайма в клиенте | оверлеи-прецеденты `BuildGhostController/View`, `MoveMarkerManager` (в `objectsContainer`); tile=12 units |
 | Village chat | `ChatChannel` enum в proto + `findChatRecipients` (сейчас LOCAL радиусный) |

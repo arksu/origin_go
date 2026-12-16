@@ -1,4 +1,0 @@
-BEGIN;
-SET LOCAL lock_timeout = '5s';
-ALTER TABLE character ADD COLUMN IF NOT EXISTS last_ping_at TIMESTAMPTZ;
-COMMIT;

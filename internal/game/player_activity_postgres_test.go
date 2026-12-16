@@ -2,7 +2,6 @@ package game
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"testing"
 	"time"
@@ -11,7 +10,6 @@ import (
 	netproto "origin/internal/network/proto"
 	"origin/internal/persistence/repository"
 	"origin/internal/timeutil"
-	"origin/migrations"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -117,21 +115,4 @@ func TestPlayerActivityPostgresShutdownFlushesPendingPings(t *testing.T) {
 	require.Equal(t, int64(5), row.OnlineTime)
 	require.Equal(t, int64(7700), row.LastPingAt.Time.UnixMilli())
 	require.True(t, row.DisconnectAt.Time.Equal(g.clock.WallNow()))
-}
-
-func TestPlayerActivityPostgresMigrationPreservesExistingTotals(t *testing.T) {
-	f := newHearthTerminalGameFixture(t)
-	f.addCharacter(t, 10, 0)
-	_, err := f.db.Pool().Exec(t.Context(), "UPDATE character SET online_time=123 WHERE id=10; ALTER TABLE character DROP COLUMN last_ping_at")
-	require.NoError(t, err)
-	source, err := migrations.FS.ReadFile("000008_character_last_ping.up.sql")
-	require.NoError(t, err)
-	for range 2 { // Deployment migration is safe to rerun.
-		_, err = f.db.Pool().Exec(t.Context(), string(source))
-		require.NoError(t, err)
-	}
-	row, err := f.db.Queries().GetCharacter(t.Context(), 10)
-	require.NoError(t, err)
-	require.Equal(t, int64(123), row.OnlineTime)
-	require.Equal(t, sql.NullTime{}, row.LastPingAt)
 }

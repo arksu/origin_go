@@ -111,7 +111,7 @@ in place.
 
 PostgreSQL tests use `ORIGIN_OBJECT_HEALTH_TEST_DSN` and a fresh temporary schema
 per test, with cleanup limited to that schema. They verify fractional/zero values,
-values above MaxInt32, SQL CHECK rejection, dropped NULL, repeated migration,
+values above MaxInt32, SQL CHECK rejection, dropped NULL,
 real chunk save/load, lift transfer/rollback, capture/write failures and shutdown.
 Skipping PostgreSQL tests does not meet acceptance.
 
@@ -175,9 +175,6 @@ enforce the allocation contract.
 
 ## Development deployment
 
-Use a fresh or explicitly reset development database. Stop the previous server
-before starting the updated binary. It applies `000005_fractional_object_health.up.sql`
-at startup. The migration is transactional, uses explicit `USING`, has a
-five-second lock timeout and can be applied again without rounding fractional
-values. It does not backfill NULL from definitions. No automatic data reset,
-integer rollback or mixed old/new binary deployment is provided.
+Use an empty schema for the [initial migration](../../migrations/000001_initial.up.sql).
+It creates `object.hp` as nullable `DOUBLE PRECISION` with a check for finite,
+nonnegative values. The server leaves stored NULL values unchanged.

@@ -78,7 +78,7 @@ func TestMapgenOverviewSkipsAllSpotPersistence(t *testing.T) {
 }
 
 func TestMapgenSpotsStagePostgres(t *testing.T) {
-	db := testutil.NewPostgres(t, "ORIGIN_SPOTS_TEST_DSN", filepath.Join("..", "..", "migrations", "schema.sql"))
+	db := testutil.NewPostgres(t, "ORIGIN_SPOTS_TEST_DSN")
 	ctx := context.Background()
 	_, err := db.Pool().Exec(ctx, "CREATE TABLE object_region_7 PARTITION OF object FOR VALUES IN (7)")
 	require.NoError(t, err)

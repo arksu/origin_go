@@ -20,7 +20,7 @@ var resetWorldTables = []string{"character_hearth", "inventory", "build_site", "
 
 func seedMapgenResetWorld(t *testing.T) *persistence.Postgres {
 	t.Helper()
-	db := testutil.NewPostgres(t, "ORIGIN_MAPGEN_RESET_TEST_DSN", filepath.Join("..", "..", "migrations", "schema.sql"))
+	db := testutil.NewPostgres(t, "ORIGIN_MAPGEN_RESET_TEST_DSN")
 	_, err := db.Pool().Exec(context.Background(), `
 		CREATE TABLE object_region_7 PARTITION OF object FOR VALUES IN (7);
 		INSERT INTO account (login, password_hash, token, status)

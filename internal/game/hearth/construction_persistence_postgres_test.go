@@ -15,7 +15,7 @@ import (
 )
 
 func TestConstructionSaverPostgresFirstHomeAndReplacement(t *testing.T) {
-	db := newHearthPostgres(t, false)
+	db := newHearthPostgres(t)
 	ctx := context.Background()
 	q := db.Queries()
 	insertHearthCharacter(t, db, 1)
@@ -99,7 +99,7 @@ func TestConstructionSaverPostgresRollsBackWithoutLiveOwner(t *testing.T) {
 			name = "deleted_character"
 		}
 		t.Run(name, func(t *testing.T) {
-			db := newHearthPostgres(t, false)
+			db := newHearthPostgres(t)
 			ctx := context.Background()
 			q := db.Queries()
 			insertHearthObject(t, db, 1, 10)

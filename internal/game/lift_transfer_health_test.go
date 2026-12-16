@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"math"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -143,7 +142,7 @@ func TestLiftCarryTransferHealthTargetAndRollback(t *testing.T) {
 	for _, mode := range []string{"target", "rollback"} {
 		for _, hp := range []float64{.6, 0} {
 			t.Run(mode+"_"+map[bool]string{true: "zero", false: "fractional"}[hp == 0], func(t *testing.T) {
-				db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN", filepath.Join("..", "..", "migrations", "schema.sql"))
+				db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN")
 				g, source, target, sourcePlayer, targetPlayer, object := newLiftHealthTransferFixture(t, db, hp)
 				originalMeta, _ := ecs.GetComponent[components.LiftedObjectState](source.world, object)
 				participant := NewLiftCarryTransferParticipant(zap.NewNop())

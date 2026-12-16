@@ -3,7 +3,6 @@ package game
 import (
 	"bytes"
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -24,7 +23,7 @@ import (
 func TestCropHarvestPostgresShutdownSavesMovedItemAndDirtyChunk(t *testing.T) {
 	for _, toHand := range []bool{false, true} {
 		t.Run(map[bool]string{false: "hand_to_grid", true: "grid_to_hand"}[toHand], func(t *testing.T) {
-			db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN", filepath.Join("..", "..", "migrations", "schema.sql"))
+			db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN")
 			f := newCropHarvestFixture(t)
 			logger := zap.NewNop()
 			ctx := t.Context()

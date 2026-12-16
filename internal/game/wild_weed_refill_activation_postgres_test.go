@@ -28,7 +28,7 @@ import (
 )
 
 func TestWildWeedRefillCommittedStemActivatesInOccupiedChunkAndGrows(t *testing.T) {
-	db := testutil.NewPostgres(t, "ORIGIN_SPOTS_TEST_DSN", "../../migrations/schema.sql")
+	db := testutil.NewPostgres(t, "ORIGIN_SPOTS_TEST_DSN")
 	ctx := context.Background()
 	previous := objectdefs.Global()
 	t.Cleanup(func() { objectdefs.SetGlobalForTesting(previous) })

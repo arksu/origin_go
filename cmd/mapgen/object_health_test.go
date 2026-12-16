@@ -23,7 +23,7 @@ import (
 )
 
 func TestMapgenObjectHealthDefaultsPostgres(t *testing.T) {
-	db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN", filepath.Join("..", "..", "migrations", "schema.sql"))
+	db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN")
 	items, err := itemdefs.LoadFromDirectory(filepath.Join("..", "..", "data", "items"), zap.NewNop())
 	require.NoError(t, err)
 	previousItems := itemdefs.Global()

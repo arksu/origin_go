@@ -2,7 +2,6 @@ package game
 
 import (
 	"context"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -45,7 +44,7 @@ type hearthTerminalGameFixture struct {
 
 func newHearthTerminalGameFixture(t *testing.T) *hearthTerminalGameFixture {
 	t.Helper()
-	db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN", filepath.Join("..", "..", "migrations", "schema.sql"))
+	db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN")
 	_, hearthDef := loadHearthBuildRecipeForTest(t)
 	f := &hearthTerminalGameFixture{db: db, hearth: hearthDef}
 	_, err := db.Pool().Exec(t.Context(), `INSERT INTO account (id,login,password_hash) VALUES (1,'hearth_terminal','unused')`)

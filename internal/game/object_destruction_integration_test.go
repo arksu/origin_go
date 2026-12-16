@@ -57,7 +57,7 @@ func installObjectDestructionIntegrationDefs(t testing.TB) {
 func newObjectDestructionIntegrationFixture(t *testing.T, capacity uint32, x int) *objectDestructionIntegrationFixture {
 	t.Helper()
 	installObjectDestructionIntegrationDefs(t)
-	db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN", "../../migrations/schema.sql")
+	db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN")
 	ctx := context.Background()
 	for chunkX := 0; chunkX < 2; chunkX++ {
 		_, err := db.Queries().UpsertChunk(ctx, repository.UpsertChunkParams{Region: 1, X: chunkX, TilesData: make([]byte, constt.ChunkSize*constt.ChunkSize)})

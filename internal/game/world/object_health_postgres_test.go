@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"math"
-	"path/filepath"
 	"testing"
 
 	"origin/internal/core"
@@ -14,7 +13,6 @@ import (
 	"origin/internal/persistence/repository"
 	"origin/internal/persistence/testutil"
 	"origin/internal/types"
-	"origin/migrations"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
@@ -24,14 +22,14 @@ import (
 
 func newObjectHealthPostgres(t *testing.T) *persistence.Postgres {
 	t.Helper()
-	return testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN", filepath.Join("..", "..", "..", "migrations", "schema.sql"))
+	return testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN")
 }
 
 func objectHealthUpsertParams(id int64, hp sql.NullFloat64) repository.UpsertObjectParams {
 	return repository.UpsertObjectParams{ID: id, TypeID: objectHealthLifecycleTypeID, Region: 1, X: 10, Y: 10, Quality: 10, Hp: hp}
 }
 
-func TestObjectHealthPostgresRoundtripCheckAndMigration(t *testing.T) {
+func TestObjectHealthPostgresRoundtripAndConstraints(t *testing.T) {
 	installObjectHealthLifecycleDefinitions(t)
 	db := newObjectHealthPostgres(t)
 	ctx := context.Background()
@@ -75,19 +73,6 @@ func TestObjectHealthPostgresRoundtripCheckAndMigration(t *testing.T) {
 	missing, err = db.Queries().GetObjectByID(ctx, missing.ID)
 	require.NoError(t, err)
 	require.False(t, missing.Hp.Valid, "loading default HP must not backfill the database")
-
-	migration, err := migrations.FS.ReadFile("000005_fractional_object_health.up.sql")
-	require.NoError(t, err)
-	for range 2 {
-		_, err = db.Pool().Exec(ctx, string(migration))
-		require.NoError(t, err)
-	}
-	loaded, err := db.Queries().GetObjectByID(ctx, 9910)
-	require.NoError(t, err)
-	require.Equal(t, .6, loaded.Hp.Float64, "reapplying migration must retain fractional values")
-	dropped, err = db.Queries().GetObjectByID(ctx, 9921)
-	require.NoError(t, err)
-	require.False(t, dropped.Hp.Valid)
 }
 
 func TestObjectHealthPostgresChunkCaptureErrorPreservesAuthoritativeState(t *testing.T) {

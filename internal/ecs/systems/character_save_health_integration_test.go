@@ -11,7 +11,6 @@ import (
 	"origin/internal/persistence"
 	"origin/internal/persistence/repository"
 	"origin/internal/types"
-	"origin/migrations"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
@@ -26,71 +25,17 @@ func requireCharacterSavePostgresHealth(t *testing.T, db *persistence.Postgres, 
 	require.Equal(t, hhp, character.Hhp)
 }
 
-func applyFractionalCharacterHealthMigration(t *testing.T, db *persistence.Postgres) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	migration, err := migrations.FS.ReadFile("000004_fractional_character_health.up.sql")
-	require.NoError(t, err)
-	_, err = db.Pool().Exec(ctx, string(migration))
-	require.NoError(t, err)
-}
-
-func restoreLegacyCharacterHealthSchema(t *testing.T, db *persistence.Postgres) {
-	t.Helper()
-	_, err := db.Pool().Exec(context.Background(), `
-		ALTER TABLE character
-		    DROP CONSTRAINT character_shp_check,
-		    DROP CONSTRAINT character_hhp_check,
-		    ALTER COLUMN shp TYPE INT USING shp::int,
-		    ALTER COLUMN hhp TYPE INT USING hhp::int,
-		    ADD CONSTRAINT character_shp_check CHECK (shp >= 0),
-		    ADD CONSTRAINT character_hhp_check CHECK (hhp >= 0);
-	`)
-	require.NoError(t, err)
-}
-
-func TestCharacterSaverPostgresFractionalHealthMigration(t *testing.T) {
-	db := newCharacterSavePostgres(t)
-	restoreLegacyCharacterHealthSchema(t, db)
-	_, err := db.Pool().Exec(context.Background(), `
-		UPDATE character SET shp = 0, hhp = 2147483647 WHERE id = 11;
-		UPDATE character SET shp = 21, hhp = 24 WHERE id = 12;
-	`)
-	require.NoError(t, err)
-	applyFractionalCharacterHealthMigration(t, db)
-	requireCharacterSavePostgresHealth(t, db, 11, 0, math.MaxInt32)
-	requireCharacterSavePostgresHealth(t, db, 12, 21, 24)
-	var shpType, hhpType string
-	require.NoError(t, db.Pool().QueryRow(context.Background(), `SELECT pg_typeof(shp)::text, pg_typeof(hhp)::text FROM character WHERE id = 11`).Scan(&shpType, &hhpType))
-	require.Equal(t, "double precision", shpType)
-	require.Equal(t, "double precision", hhpType)
-	_, err = db.Pool().Exec(context.Background(), `UPDATE character SET shp = .25, hhp = .49 WHERE id = 11`)
-	require.NoError(t, err)
-	applyFractionalCharacterHealthMigration(t, db)
-	requireCharacterSavePostgresHealth(t, db, 11, .25, .49)
-	requireCharacterSavePostgresHealth(t, db, 12, 21, 24)
-}
-
 func TestCharacterSaverPostgresHealthConstraints(t *testing.T) {
-	for _, schema := range []string{"fresh", "migrated"} {
-		t.Run(schema, func(t *testing.T) {
-			db := newCharacterSavePostgres(t)
-			if schema == "migrated" {
-				restoreLegacyCharacterHealthSchema(t, db)
-				applyFractionalCharacterHealthMigration(t, db)
-			}
-			for _, column := range []string{"shp", "hhp"} {
-				for _, value := range []float64{-.01, math.NaN(), math.Inf(-1), math.Inf(1)} {
-					_, err := db.Pool().Exec(context.Background(), "UPDATE character SET "+column+" = $1 WHERE id = 11", value)
-					var constraintError *pgconn.PgError
-					require.ErrorAs(t, err, &constraintError)
-					require.Equal(t, "23514", constraintError.Code)
-					require.Equal(t, "character_"+column+"_check", constraintError.ConstraintName)
-					requireCharacterSavePostgresHealth(t, db, 11, 100, 100)
-				}
-			}
-		})
+	db := newCharacterSavePostgres(t)
+	for _, column := range []string{"shp", "hhp"} {
+		for _, value := range []float64{-.01, math.NaN(), math.Inf(-1), math.Inf(1)} {
+			_, err := db.Pool().Exec(context.Background(), "UPDATE character SET "+column+" = $1 WHERE id = 11", value)
+			var constraintError *pgconn.PgError
+			require.ErrorAs(t, err, &constraintError)
+			require.Equal(t, "23514", constraintError.Code)
+			require.Equal(t, "character_"+column+"_check", constraintError.ConstraintName)
+			requireCharacterSavePostgresHealth(t, db, 11, 100, 100)
+		}
 	}
 }
 

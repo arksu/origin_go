@@ -1,35 +1,17 @@
 package core
 
 import (
-	"context"
-	"database/sql"
-	"os"
 	"testing"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"origin/internal/persistence/repository"
+	"origin/internal/persistence/testutil"
 	"origin/internal/types"
 )
 
-// Run against a disposable schema from migrations/schema.sql. All writes roll
-// back, including failures, so this also exercises the real affected-row API.
 func TestChunkPersistencePostgres(t *testing.T) {
-	dsn := os.Getenv("ORIGIN_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("ORIGIN_TEST_DATABASE_URL is required for PostgreSQL integration")
-	}
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	ctx := context.Background()
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	queries := repository.New(tx)
+	db := testutil.NewPostgres(t, "ORIGIN_TEST_DATABASE_URL")
+	ctx := t.Context()
+	queries := db.Queries()
 	params := repository.UpsertChunkParams{Region: 99, X: -1, Y: -1, Layer: 0, TilesData: []byte{35, 35, 35, 35}, Version: 0, LastTick: 42}
 	if count, err := queries.UpsertChunk(ctx, params); err != nil || count != 1 {
 		t.Fatalf("initial write: %d %v", count, err)

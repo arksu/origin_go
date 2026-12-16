@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"origin/internal/persistence/testutil"
 	"origin/migrations"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -28,21 +27,22 @@ func TestInvalidSchema(t *testing.T) {
 }
 
 func TestEmbeddedMigrations(t *testing.T) {
-	// iofs silently skips malformed filenames. Check every SQL file except the
-	// sqlc snapshot, including files that would miss the go:embed pattern.
+	// sqlc reads files lexically, while golang-migrate orders numeric versions
+	// and silently skips names it cannot parse.
 	files, err := filepath.Glob("../../migrations/*.sql")
 	require.NoError(t, err)
+	require.NotEmpty(t, files)
 	src, err := iofs.New(migrations.FS, ".")
 	require.NoError(t, err)
 	defer src.Close()
+	var previous uint
 	for _, file := range files {
 		name := filepath.Base(file)
-		if name == "schema.sql" {
-			continue
-		}
 		m, err := source.Parse(name)
 		require.NoError(t, err, name)
 		require.Equal(t, source.Up, m.Direction)
+		require.Greater(t, m.Version, previous, name)
+		previous = m.Version
 		r, _, err := src.ReadUp(m.Version)
 		require.NoError(t, err, name)
 		require.NoError(t, r.Close())
@@ -83,7 +83,11 @@ func TestPostgresConcurrentInstallAndRestart(t *testing.T) {
 	version, dirty, err := Version(dsn, schema)
 	require.NoError(t, err)
 	require.False(t, dirty)
-	require.GreaterOrEqual(t, version, uint(9))
+	entries, err := migrations.FS.ReadDir(".")
+	require.NoError(t, err)
+	latest, err := source.Parse(entries[len(entries)-1].Name())
+	require.NoError(t, err)
+	require.Equal(t, latest.Version, version)
 
 	ctx := t.Context()
 	var before, after string
@@ -98,49 +102,14 @@ func TestPostgresConcurrentInstallAndRestart(t *testing.T) {
 	require.Equal(t, 42, saved)
 }
 
-func TestPostgresPendingMigrations(t *testing.T) {
-	dsn, schema, conn := migrationDatabase(t)
-	m, err := open(dsn, schema)
-	require.NoError(t, err)
-	err = m.Steps(1)
-	m.Close()
-	require.NoError(t, err)
-	ctx := t.Context()
-	_, err = conn.Exec(ctx, `
-		INSERT INTO object (region, id, type_id, x, y, layer, chunk_x, chunk_y, hp, quality, create_tick, last_tick)
-		VALUES (2, 1, 1, 0, 0, 0, 0, 0, 123, 32767, 1, 1)`)
-	require.NoError(t, err)
-	require.NoError(t, Apply(dsn, schema))
-	var valid bool
-	require.NoError(t, conn.QueryRow(ctx, `
-		SELECT hp = 123 AND quality = 32767 AND pg_typeof(hp) = 'double precision'::regtype
-			AND pg_typeof(quality) = 'bigint'::regtype
-			AND to_regclass('spot') IS NOT NULL AND to_regclass('character_hearth') IS NOT NULL
-		FROM object WHERE region = 2 AND id = 1`).Scan(&valid))
-	require.True(t, valid)
-}
-
-func TestPostgresAdoptsUnversionedSnapshot(t *testing.T) {
-	db := testutil.NewPostgres(t, testDSN, "../../migrations/schema.sql")
-	ctx := t.Context()
-	var schema string
-	require.NoError(t, db.Pool().QueryRow(ctx, "SELECT current_schema()").Scan(&schema))
-	_, err := db.Pool().Exec(ctx, `
-		INSERT INTO object (region, id, type_id, x, y, layer, chunk_x, chunk_y, hp, quality, create_tick, last_tick)
-		VALUES (1, 1, 1, 0, 0, 0, 0, 0, 0.25, 4294967295, 1, 1)`)
-	require.NoError(t, err)
-	require.NoError(t, Apply(os.Getenv(testDSN), schema))
-	obj, err := db.Queries().GetObjectByID(ctx, 1)
-	require.NoError(t, err)
-	require.Equal(t, 0.25, obj.Hp.Float64)
-	require.Equal(t, int64(4294967295), obj.Quality)
-}
-
 func TestPostgresFailedMigrationStaysDirty(t *testing.T) {
 	dsn, schema, conn := migrationDatabase(t)
-	_, err := conn.Exec(t.Context(), "CREATE SCHEMA "+pgx.Identifier{schema}.Sanitize()+"; CREATE TABLE account (id bigint)")
+	_, err := conn.Exec(t.Context(), "CREATE SCHEMA "+pgx.Identifier{schema}.Sanitize()+"; CREATE TABLE character (id bigint)")
 	require.NoError(t, err)
 	require.Error(t, Apply(dsn, schema))
+	var rolledBack bool
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT to_regclass('account') IS NULL").Scan(&rolledBack))
+	require.True(t, rolledBack, "the failed initial migration must roll back earlier DDL")
 	version, dirty, err := Version(dsn, schema)
 	require.NoError(t, err)
 	require.Equal(t, uint(1), version)

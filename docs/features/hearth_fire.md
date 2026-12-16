@@ -299,31 +299,15 @@ Travel Weariness — общий лимитер fast travel: ёмкость от 
 
 ### 2.11 Целевая схема БД
 
-Схема описана в `migrations/schema.sql`. При запуске сервер применяет
-`migrations/000007_character_hearth.up.sql` в выбранной схеме.
+[Начальная миграция](../../migrations/000001_initial.up.sql) создаёт таблицу
+`character_hearth` в выбранной схеме.
 В текущей БД `object` партиционирован по `region`, его первичный ключ состоит
 из `(region, id)`, а смерть персонажа записывается через `character.deleted_at`.
 
 #### Таблица действующего очага
 
-Создаём только отдельную **непартиционированную** таблицу `character_hearth`.
-Автоматического первого очага нет, поэтому отметка первого входа не нужна:
-
-```sql
-CREATE TABLE origin.character_hearth
-(
-	character_id BIGINT PRIMARY KEY
-		REFERENCES origin.character (id) ON DELETE RESTRICT,
-	object_region INT NOT NULL,
-	object_id BIGINT NOT NULL,
-
-	CONSTRAINT character_hearth_object_unique
-		UNIQUE (object_region, object_id),
-	CONSTRAINT character_hearth_object_fk
-		FOREIGN KEY (object_region, object_id)
-		REFERENCES origin.object (region, id) ON DELETE RESTRICT
-);
-```
+Таблица `character_hearth` не партиционирована. Автоматического первого
+очага нет, поэтому отметка первого входа не нужна.
 
 - **Одна строка означает один действующий очаг персонажа.** Первичный ключ
   `character_id` гарантирует на уровне БД максимум один такой очаг, независимо
@@ -430,8 +414,8 @@ CREATE TABLE origin.character_hearth
 - Сбой до commit и независимые checkpoints могут потерять недавний прогресс.
   Ordinary shutdown/final saves сохраняются; Hearth-specific dirty flush,
   save-lag metrics и новый drain coordinator не нужны.
-- Return cooldown остаётся в `character.action_cooldowns`. Миграция/schema
-  и sqlc-запросы уже согласованы; generated-код не правится вручную.
+- Return cooldown остаётся в `character.action_cooldowns`. Схема
+  и sqlc-запросы согласованы. Код репозитория генерирует sqlc.
   Backfill старых персонажей не нужен.
 
 ### 2.12 Подготовительный этап: объект и графика
@@ -467,7 +451,7 @@ CREATE TABLE origin.character_hearth
 
 ### 2.13 Реализованные контракты задач 1.1–1.4
 
-Готовы migration/schema, sqlc-запросы, feature-owned `hearth.Index`
+Готовы схема БД, sqlc-запросы, feature-owned `hearth.Index`
 и их тесты. Рецепт описан в 2.14, runtime-завершение стройки — в 2.15.
 Загрузка метаданных при входе подключена в 2.16.
 Pre-activation hydration/normalization реализована и проверена по 2.21,
@@ -986,8 +970,7 @@ material, stamina и object checkpoints по-прежнему могут пот�
   строительство персонажа либо `character.name` в уже существующих одиночном
   и пакетном запросах владения. Known runtime metadata сохраняет приоритет над
   SQL. Открытие не обращается к БД. Учёт активности описан в
-  [player_activity.md](player_activity.md). При запуске сервер применяет
-  `000008_character_last_ping.up.sql`.
+  [player_activity.md](player_activity.md).
 - `character.disconnect_at` записывается вместе с переходом `is_online` в false
   при закрытии авторизованной сессии, включая закрытие во время входа и переноса.
   Это wall-time закрытия соединения, а не runtime `DetachedAt` или время удаления
@@ -1085,8 +1068,7 @@ material, stamina и object checkpoints по-прежнему могут пот�
 ### Условия развёртывания и итоговые проверки
 
 Для релиза нужна подготовленная чистая БД. При запуске сервер автоматически
-применяет миграции по порядку, включая `000007_character_hearth.up.sql` и
-`000008_character_last_ping.up.sql`.
+применяет [миграции](../../README.md#database-migrations) по порядку.
 Сервер не очищает БД, не создаёт очаги при входе и не выполняет backfill.
 
 В локальной проверке сервер работал на двух слоях при 10 Гц. Проверены

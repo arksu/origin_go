@@ -73,8 +73,9 @@ server changes for CPU cost, allocations, and memory.
 
 - Protocol: edit `api/proto/packets.proto`; run `make proto` at root and `npm run proto`
   in `web_new/`. Preserve field numbers; reserve removed fields/names, never reuse them.
-- SQL: keep `migrations/`, `migrations/schema.sql`, and `internal/persistence/queries/`
-  coherent; run `make sqlc` (`sqlc.yaml`).
+- SQL: target PostgreSQL 18.1+. Server startup, sqlc, and tests share
+  `migrations/*.up.sql`. Add the next six-digit migration with unqualified table
+  names, keep `internal/persistence/queries/` coherent, and run `make sqlc`.
 - Never hand-edit generated Go/client protobuf or sqlc outputs.
 - Atlas: follow `tools/README.md`; preserve `art_source/tiles/`-relative frame keys,
   PixiJS rotation/trim semantics, and no `aliases`.

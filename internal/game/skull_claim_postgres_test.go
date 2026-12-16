@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -83,7 +82,7 @@ func TestSkullClaimPostgresServiceGrantRestartAndAmbiguousCommit(t *testing.T) {
 		for _, recipientDies := range []bool{false, true} {
 			t.Run(fmt.Sprintf("ambiguous_%t_recipient_dies_%t", ambiguous, recipientDies), func(t *testing.T) {
 				f := newSkullClaimFixture(t)
-				db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN", filepath.Join("..", "..", "migrations", "schema.sql"))
+				db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN")
 				ctx := context.Background()
 				_, err := db.Pool().Exec(ctx, `INSERT INTO account (id,login,password_hash) VALUES (1,'skull_service_test','unused')`)
 				require.NoError(t, err)

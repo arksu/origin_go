@@ -5,7 +5,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -39,7 +38,7 @@ import (
 // loaders and lets Game.Stop perform their one and only shutdown.
 func newHearthShutdownFixture(t *testing.T, logger *zap.Logger) (*hearthTerminalGameFixture, *Game, func()) {
 	t.Helper()
-	db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN", filepath.Join("..", "..", "migrations", "schema.sql"))
+	db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN")
 	_, hearthDef := loadHearthBuildRecipeForTest(t)
 	f := &hearthTerminalGameFixture{db: db, hearth: hearthDef}
 	cfg := &config.Config{Game: config.GameConfig{

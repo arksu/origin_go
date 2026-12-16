@@ -5,11 +5,11 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
 	"origin/internal/config"
+	"origin/internal/migrate"
 	"origin/internal/persistence"
 
 	"github.com/jackc/pgx/v5"
@@ -17,9 +17,9 @@ import (
 	"go.uber.org/zap"
 )
 
-// NewPostgres creates a fresh schema and removes only that schema at cleanup.
-// dsnEnv must point to a disposable database; schemaSQLPath is caller-relative.
-func NewPostgres(t testing.TB, dsnEnv, schemaSQLPath string) *persistence.Postgres {
+// NewPostgres runs the server migrations in an isolated schema and drops it
+// at cleanup. dsnEnv must point to a disposable PostgreSQL database.
+func NewPostgres(t testing.TB, dsnEnv string) *persistence.Postgres {
 	t.Helper()
 	dsn := os.Getenv(dsnEnv)
 	if dsn == "" {
@@ -31,7 +31,7 @@ func NewPostgres(t testing.TB, dsnEnv, schemaSQLPath string) *persistence.Postgr
 	require.NoError(t, err)
 	admin, err := pgx.ConnectConfig(ctx, cfg)
 	require.NoError(t, err)
-	schema := fmt.Sprintf("object_health_test_%d", time.Now().UnixNano())
+	schema := fmt.Sprintf("origin_test_%d", time.Now().UnixNano())
 	quoted := pgx.Identifier{schema}.Sanitize()
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -40,15 +40,11 @@ func NewPostgres(t testing.TB, dsnEnv, schemaSQLPath string) *persistence.Postgr
 		require.NoError(t, dropErr)
 		require.NoError(t, admin.Close(cleanupCtx))
 	})
-	schemaSQL, err := os.ReadFile(schemaSQLPath)
-	require.NoError(t, err)
-	fixtureSQL := strings.Replace(string(schemaSQL), "create schema if not exists origin;", "create schema "+quoted+";", 1)
-	fixtureSQL = strings.Replace(fixtureSQL, "set search_path to origin;", "set search_path to "+quoted+";", 1)
-	_, err = admin.Exec(ctx, fixtureSQL)
-	require.NoError(t, err)
+	require.NoError(t, migrate.Apply(dsn, schema))
 	db, err := persistence.NewPostgres(ctx, &config.DatabaseConfig{
 		Host: cfg.Host, Port: int(cfg.Port), User: cfg.User, Password: cfg.Password,
 		Database: cfg.Database, Schema: schema, MaxConns: 4,
+		MaxConnLifetime: 30 * time.Minute, MaxConnIdleTime: 5 * time.Minute,
 	}, zap.NewNop())
 	require.NoError(t, err)
 	t.Cleanup(db.Close)

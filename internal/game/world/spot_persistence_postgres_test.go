@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"path/filepath"
 	"testing"
 
 	"origin/internal/persistence"
@@ -17,7 +16,7 @@ import (
 
 func newSpotStorePostgres(t *testing.T) (*persistence.Postgres, *SpotStoreDB) {
 	t.Helper()
-	db := testutil.NewPostgres(t, "ORIGIN_SPOTS_TEST_DSN", filepath.Join("..", "..", "..", "migrations", "schema.sql"))
+	db := testutil.NewPostgres(t, "ORIGIN_SPOTS_TEST_DSN")
 	return db, NewSpotStoreDB(db)
 }
 

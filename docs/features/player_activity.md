@@ -2,11 +2,9 @@
 
 `character.online_time` stores accumulated online seconds as `BIGINT`.
 `character.last_ping_at` is a nullable `TIMESTAMPTZ` containing the latest
-authenticated client ping received by the server. At startup the server applies
-[`000008_character_last_ping.up.sql`](../../migrations/000008_character_last_ping.up.sql).
-Existing totals remain unchanged and old last-ping values start as `NULL`.
-The schema places `last_ping_at` after `online_time`; PostgreSQL appends the new
-column physically when migrating an existing table, without rebuilding it.
+authenticated client ping received by the server. The
+[initial schema](../../migrations/000001_initial.up.sql) sets `online_time`
+to zero and leaves `last_ping_at` null for new characters.
 
 ## Accounting
 

@@ -61,7 +61,7 @@ func (recoveryInterruptedSaver) SaveTerminal(context.Context, types.EntityID, he
 func TestHearthRecoveryPostgresRepairsOnlyRequestedInvalidAssociation(t *testing.T) {
 	for _, source := range []string{"missing", "deleted", "unsupported_type", "campfire", "wrong_layer", "deleted_owner"} {
 		t.Run(source, func(t *testing.T) {
-			db := newHearthPostgres(t, false)
+			db := newHearthPostgres(t)
 			ctx := context.Background()
 			q := db.Queries()
 			for _, character := range []int64{1, 2, 3} {
@@ -130,7 +130,7 @@ func TestHearthRecoveryPostgresRepairsOnlyRequestedInvalidAssociation(t *testing
 }
 
 func TestHearthRecoveryPostgresUnsavedTerminalRestoresEarlierAliveHome(t *testing.T) {
-	db := newHearthPostgres(t, false)
+	db := newHearthPostgres(t)
 	f := newConstructionFixture(t)
 	ctx := context.Background()
 	q := db.Queries()
@@ -168,7 +168,7 @@ func TestHearthRecoveryPostgresUnsavedTerminalRestoresEarlierAliveHome(t *testin
 }
 
 func TestHearthRecoveryPostgresCommittedHomeKeepsIndependentCharacterAndMaterialSnapshots(t *testing.T) {
-	db := newHearthPostgres(t, false)
+	db := newHearthPostgres(t)
 	f := newConstructionFixture(t)
 	ctx := context.Background()
 	q := db.Queries()
@@ -224,7 +224,7 @@ func TestHearthRecoveryPostgresCommittedHomeKeepsIndependentCharacterAndMaterial
 }
 
 func TestHearthRecoveryPostgresLostCompletionKeepsIncompleteBuildSite(t *testing.T) {
-	db := newHearthPostgres(t, false)
+	db := newHearthPostgres(t)
 	f := newConstructionFixture(t)
 	ctx := context.Background()
 	q := db.Queries()

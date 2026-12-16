@@ -36,7 +36,7 @@ describe an already-installed universal database-error handler.
 
 ## 1. Ownership Data and Runtime State
 
-- [x] 1.1 Add the single undeployed migration and matching canonical schema for unpartitioned `character_hearth`: character PK/FK, unique `(object_region, object_id)`, and composite RESTRICT object FK. Verify PostgreSQL rejects duplicate or invalid associations; add no first-entry marker, compatibility migration, or backfill.
+- [x] 1.1 Define the unpartitioned `character_hearth` table in the initial migration. Use `character_id` as the primary key and a foreign key, and `(object_region, object_id)` as a unique composite foreign key. Use `ON DELETE RESTRICT` on both references. Verify PostgreSQL rejects duplicate or invalid associations. Omit first-entry markers and backfills.
 - [x] 1.2 Add sqlc queries for indexed home/owner lookup, batched owner loading, latest association replacement/removal, and restart repair; run `make sqlc` and cover absent ownership, deleted characters, and invalid object references without hand-editing generated code.
 - [x] 1.3 Add the feature-owned runtime home index with explicit unknown/known-no-home/current-home states and `LoadIfUnknown`. Preserve known runtime state and copied metadata, retain `PendingTerminal`/`Terminal` with a short mutex, and keep records for the process lifetime. Remove loading/version/dirty/acknowledgment and retain/eviction machinery; test assignment, replacement, removal, terminal notification during SQL and copied reverse snapshots that include pending owners.
 - [x] 1.4 Document runtime authority, schema/index responsibilities, synchronous owner-path SQL, accepted whole-loop blocking and process-lifetime index growth. Verify ordinary character saves cannot overwrite home ownership and shared ECS/build/action state contains no Hearth-specific fields.
@@ -433,7 +433,7 @@ was unset. The final verification below includes PostgreSQL, restart and live br
 - Strict OpenSpec validation and `git diff --check` passed. The change has
   no remaining tasks. Deployment is separate from these local checks.
 - Start with a clean database and world using the current schema, including
-  `000007_character_hearth.up.sql` and `000008_character_last_ping.up.sql`.
+  `character_hearth` and `character.last_ping_at`.
   Deploy the matching server, catalogs and client together. There is no automatic
   database clearing, backfill or entry-time home creation. Independent ordinary
   checkpoints can lose recent progress on a crash. Duplicate live bodies, lost

@@ -37,7 +37,7 @@ Project components:
 ├── cmd/                    # binaries: gameserver, mapgen, load_test
 ├── internal/               # game/runtime/server packages
 ├── data/                   # item/object definitions (JSON/JSONC)
-├── migrations/             # DB schema
+├── migrations/             # PostgreSQL migrations shared by gameserver, sqlc and tests
 ├── api/proto/              # protobuf contracts
 ├── docs/                   # spec/ADR/PRD/features
 ├── web_new/                # main web client
@@ -80,25 +80,23 @@ make run
 
 ### Database migrations
 
-The database must already exist on **PostgreSQL 18.1 or later**.
-`gameserver` creates the configured schema (`DATABASE_SCHEMA`, default `origin`)
-and applies pending embedded up migrations before opening the game connection
-pool. The role needs permission to create the schema if missing and to run
-the pending DDL. Each schema tracks its own
-version and dirty flag in `schema_migrations`. Restarts with no pending SQL
-leave that record unchanged.
+The server, sqlc, and PostgreSQL test fixtures all use `migrations/*.up.sql`.
+[`000001_initial.up.sql`](migrations/000001_initial.up.sql) defines the complete
+initial schema. For the first run, use an empty schema in an existing
+PostgreSQL 18.1+ database. The previous migration history is incompatible with
+this baseline. The server creates the schema if missing (`DATABASE_SCHEMA`,
+default `origin`). Its role needs permission to run the pending DDL.
 
-Stop the previous server after its final save before upgrading. The first
-tracked startup also supports databases initialized with the existing
-`schema.sql` and the earlier manual migrations. No manual version assignment
-is needed. A migration failure stops startup. If the version is dirty, check
-the failed SQL and repair the database and version together before restarting.
-The server never forces a version or runs down migrations.
+At startup, `gameserver` applies pending migrations embedded in the binary
+before opening the game connection pool. Each schema tracks its version and
+dirty flag in `schema_migrations`. A migration failure stops startup. Repair
+the failed migration and its recorded version before restarting. The server
+never resets data, forces a version, or runs down migrations.
 
-For a schema change, add the next numbered `migrations/NNNNNN_name.up.sql`
-using unqualified table names. Keep released migrations immutable. Update
-`migrations/schema.sql` for sqlc and test fixtures, run `make sqlc`, and rebuild
-the server. To test against a disposable PostgreSQL 18.1+ database, run
+For each schema change, add one file named `migrations/NNNNNN_name.up.sql`
+with the next six-digit version and unqualified table names. Keep released
+migrations immutable. Run `make sqlc` and rebuild the server. To test against
+a disposable PostgreSQL 18.1+ database, run
 
 ```bash
 ORIGIN_MIGRATE_TEST_DSN='postgres://user:password@localhost/testdb' go test ./internal/migrate

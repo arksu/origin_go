@@ -4,13 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"path/filepath"
 	"testing"
 
 	"origin/internal/persistence"
 	"origin/internal/persistence/repository"
 	"origin/internal/persistence/testutil"
-	"origin/migrations"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
@@ -18,20 +16,9 @@ import (
 
 const testHearthTypeID = 36
 
-func newHearthPostgres(t *testing.T, useMigration bool) *persistence.Postgres {
+func newHearthPostgres(t *testing.T) *persistence.Postgres {
 	t.Helper()
-	root := filepath.Join("..", "..", "..")
-	db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN", filepath.Join(root, "migrations", "schema.sql"))
-	if useMigration {
-		ctx := context.Background()
-		_, err := db.Pool().Exec(ctx, "DROP TABLE character_hearth")
-		require.NoError(t, err)
-		migration, err := migrations.FS.ReadFile("000007_character_hearth.up.sql")
-		require.NoError(t, err)
-		_, err = db.Pool().Exec(ctx, string(migration))
-		require.NoError(t, err)
-	}
-	return db
+	return testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN")
 }
 
 func insertHearthCharacter(t *testing.T, db *persistence.Postgres, id int64) {
@@ -85,66 +72,62 @@ func hearthRepairParams(characterID int64, region int, objectID int64) repositor
 	}
 }
 
-func TestHearthPostgresSchemaAndMigration(t *testing.T) {
-	for _, useMigration := range []bool{false, true} {
-		t.Run(fmt.Sprintf("migration_%t", useMigration), func(t *testing.T) {
-			db := newHearthPostgres(t, useMigration)
-			ctx := context.Background()
-			insertHearthCharacter(t, db, 1)
-			insertHearthCharacter(t, db, 2)
-			insertHearthObject(t, db, 1, 10)
-			insertHearthObject(t, db, 1, 11)
-			_, err := db.Pool().Exec(ctx, "INSERT INTO character_hearth VALUES (1, 1, 10)")
-			require.NoError(t, err)
+func TestHearthPostgresSchema(t *testing.T) {
+	db := newHearthPostgres(t)
+	ctx := context.Background()
+	insertHearthCharacter(t, db, 1)
+	insertHearthCharacter(t, db, 2)
+	insertHearthObject(t, db, 1, 10)
+	insertHearthObject(t, db, 1, 11)
+	_, err := db.Pool().Exec(ctx, "INSERT INTO character_hearth VALUES (1, 1, 10)")
+	require.NoError(t, err)
 
-			for _, statement := range []string{
-				"INSERT INTO character_hearth VALUES (1, 1, 11)",
-				"INSERT INTO character_hearth VALUES (2, 1, 10)",
-			} {
-				_, err = db.Pool().Exec(ctx, statement)
-				requireHearthPostgresError(t, err, "23505")
-			}
-			for _, statement := range []string{
-				"INSERT INTO character_hearth VALUES (99, 1, 11)",
-				"INSERT INTO character_hearth VALUES (2, 1, 99)",
-				"INSERT INTO character_hearth VALUES (2, 2, 11)",
-			} {
-				_, err = db.Pool().Exec(ctx, statement)
-				requireHearthPostgresError(t, err, "23503")
-			}
-			for _, statement := range []string{
-				"DELETE FROM character WHERE id = 1",
-				"DELETE FROM object WHERE region = 1 AND id = 10",
-			} {
-				_, err = db.Pool().Exec(ctx, statement)
-				var pgError *pgconn.PgError
-				require.ErrorAs(t, err, &pgError)
-				// PostgreSQL versions report either FK or explicit RESTRICT violation.
-				require.Contains(t, []string{"23503", "23001"}, pgError.Code)
-			}
-			var restrictedFKCount int
-			require.NoError(t, db.Pool().QueryRow(ctx, `
-				SELECT count(*) FROM pg_constraint
-				WHERE conrelid = 'character_hearth'::regclass
-					AND contype = 'f' AND confdeltype = 'r' AND conparentid = 0
-			`).Scan(&restrictedFKCount))
-			require.Equal(t, 2, restrictedFKCount)
-
-			insertHearthObject(t, db, 2, 10)
-			_, err = db.Pool().Exec(ctx, "INSERT INTO character_hearth VALUES (2, 2, 10)")
-			require.NoError(t, err, "same numeric ID in another region is a different object")
-			var indexCount int
-			require.NoError(t, db.Pool().QueryRow(ctx, `
-				SELECT count(*) FROM pg_indexes
-				WHERE schemaname = current_schema() AND tablename = 'character_hearth'
-			`).Scan(&indexCount))
-			require.Equal(t, 2, indexCount, "PK and object UNIQUE already support the lookups")
-		})
+	for _, statement := range []string{
+		"INSERT INTO character_hearth VALUES (1, 1, 11)",
+		"INSERT INTO character_hearth VALUES (2, 1, 10)",
+	} {
+		_, err = db.Pool().Exec(ctx, statement)
+		requireHearthPostgresError(t, err, "23505")
 	}
+	for _, statement := range []string{
+		"INSERT INTO character_hearth VALUES (99, 1, 11)",
+		"INSERT INTO character_hearth VALUES (2, 1, 99)",
+		"INSERT INTO character_hearth VALUES (2, 2, 11)",
+	} {
+		_, err = db.Pool().Exec(ctx, statement)
+		requireHearthPostgresError(t, err, "23503")
+	}
+	for _, statement := range []string{
+		"DELETE FROM character WHERE id = 1",
+		"DELETE FROM object WHERE region = 1 AND id = 10",
+	} {
+		_, err = db.Pool().Exec(ctx, statement)
+		var pgError *pgconn.PgError
+		require.ErrorAs(t, err, &pgError)
+		// PostgreSQL versions report either FK or explicit RESTRICT violation.
+		require.Contains(t, []string{"23503", "23001"}, pgError.Code)
+	}
+	var restrictedFKCount int
+	require.NoError(t, db.Pool().QueryRow(ctx, `
+		SELECT count(*) FROM pg_constraint
+		WHERE conrelid = 'character_hearth'::regclass
+			AND contype = 'f' AND confdeltype = 'r' AND conparentid = 0
+	`).Scan(&restrictedFKCount))
+	require.Equal(t, 2, restrictedFKCount)
+
+	insertHearthObject(t, db, 2, 10)
+	_, err = db.Pool().Exec(ctx, "INSERT INTO character_hearth VALUES (2, 2, 10)")
+	require.NoError(t, err, "same numeric ID in another region is a different object")
+	var indexCount int
+	require.NoError(t, db.Pool().QueryRow(ctx, `
+		SELECT count(*) FROM pg_indexes
+		WHERE schemaname = current_schema() AND tablename = 'character_hearth'
+	`).Scan(&indexCount))
+	require.Equal(t, 2, indexCount, "PK and object UNIQUE already support the lookups")
 }
 
 func TestHearthPostgresReadReplaceAndRemove(t *testing.T) {
-	db := newHearthPostgres(t, false)
+	db := newHearthPostgres(t)
 	ctx := context.Background()
 	q := db.Queries()
 	insertHearthCharacter(t, db, 1)
@@ -206,7 +189,7 @@ func TestHearthPostgresInvalidAssociations(t *testing.T) {
 		{"underground", "UPDATE object SET layer = 1 WHERE region = 1 AND id = 10"},
 	} {
 		t.Run(invalid.name, func(t *testing.T) {
-			db := newHearthPostgres(t, false)
+			db := newHearthPostgres(t)
 			ctx := context.Background()
 			q := db.Queries()
 			insertHearthCharacter(t, db, 1)
@@ -240,7 +223,7 @@ func TestHearthPostgresInvalidAssociations(t *testing.T) {
 }
 
 func TestHearthPostgresOwnerBatchUsesCompositePairs(t *testing.T) {
-	db := newHearthPostgres(t, false)
+	db := newHearthPostgres(t)
 	ctx := context.Background()
 	q := db.Queries()
 	for i, key := range []struct {
@@ -274,7 +257,7 @@ func TestHearthPostgresOwnerBatchUsesCompositePairs(t *testing.T) {
 }
 
 func TestHearthPostgresRepairPreservesFreshAssociation(t *testing.T) {
-	db := newHearthPostgres(t, false)
+	db := newHearthPostgres(t)
 	ctx := context.Background()
 	q := db.Queries()
 	insertHearthCharacter(t, db, 1)

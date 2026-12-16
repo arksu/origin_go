@@ -51,7 +51,7 @@ func (p *committedWildWeedAdminError) DeleteWildWeedObject(ctx context.Context, 
 func TestWildWeedAdminPostgresAmbiguousCommitCannotResurrect(t *testing.T) {
 	for _, shutdownBeforeRetry := range []bool{false, true} {
 		t.Run(fmt.Sprintf("shutdown_before_retry=%t", shutdownBeforeRetry), func(t *testing.T) {
-			db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN", "../../migrations/schema.sql")
+			db := testutil.NewPostgres(t, "ORIGIN_OBJECT_HEALTH_TEST_DSN")
 			previousItems, previousObjects := itemdefs.Global(), objectdefs.Global()
 			t.Cleanup(func() {
 				itemdefs.SetGlobalForTesting(previousItems)

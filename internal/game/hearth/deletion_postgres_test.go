@@ -19,7 +19,7 @@ import (
 func TestDeletionPostgresSavedResolutionAndCleanup(t *testing.T) {
 	for _, source := range []string{"valid", "absent", "deleted", "changed_type", "wrong_layer", "missing", "known_no_home_hidden_invalid"} {
 		t.Run(source, func(t *testing.T) {
-			db := newHearthPostgres(t, false)
+			db := newHearthPostgres(t)
 			f := newConstructionFixture(t)
 			ctx := context.Background()
 			q := db.Queries()

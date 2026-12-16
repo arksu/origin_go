@@ -87,7 +87,8 @@ Vegetables are ordinary items without food/FEP behavior. Final artwork, cooking,
 skills, seasons, watering, fertilizer, hives, trellises and batch work are deferred.
 
 World-object quality uses checked BIGINT storage so uint32 Q is not truncated to
-32767 on save. The server applies `000009_object_quality_uint32.up.sql` at startup.
+32767 on save. The [initial schema](../../migrations/000001_initial.up.sql)
+constrains `object.quality` to the full uint32 range on every region partition.
 Runtime/protobuf types remain uint32; old portable snapshot version 1 remains
 readable. Spot peak-quality storage is unchanged.
 
@@ -129,8 +130,8 @@ to prevent stale saves. The server finishes cleanup and exits with status 1.
 
 Focused Go coverage includes planting/revalidation/paid misses, stage boundaries,
 checkpoint restoration, output placement, bounded admission, replay/rollback and
-quality boundaries. PostgreSQL tests use isolated schemas for transactions and
-migration checks. Client crop tests resolve all temporary stage and item assets.
+quality boundaries. PostgreSQL tests use isolated schemas for transaction and
+constraint checks. Client crop tests resolve all temporary stage and item assets.
 
 Run `CGO_ENABLED=0 go test ./...`, and in `web_new` run `npm run type-check`,
 `node scripts/test-character-visual.mjs tests/crops.test.ts`,
